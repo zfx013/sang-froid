@@ -1,0 +1,531 @@
+// SANG-FROID : l'écran de l'expert (Waveshare ESP32-S3-Touch-LCD-7, 800x480).
+// Affiche le manuel de désamorçage, le minuteur et les erreurs reçus de la bombe par radio.
+// L'écran a une "batterie" : le manuel ne se lit qu'écran allumé, et l'allumer la vide.
+//
+// Réglages de l'IDE (menu Outils) :
+//   Carte : « ESP32S3 Dev Module »   PSRAM : « OPI PSRAM » (indispensable)   Partition : « Huge APP »
+//   Port  : celui du connecteur USB-C marqué UART
+// Bibliothèque : « GFX Library for Arduino ».
+// regles.h et liaison.h doivent être identiques à ceux du dossier SangFroid/.
+
+#include <Wire.h>
+#include <WiFi.h>
+#include <esp_now.h>
+#include <Arduino_GFX_Library.h>
+#include "regles.h"
+#include "liaison.h"
+
+// Ce que l'écran montre. Déclaré avant toute fonction (exigence de l'IDE Arduino).
+enum Vue : uint8_t { V_SANS_BOMBE, V_ATTENTE, V_LECTURE, V_VEILLE, V_PLAT, V_GAGNE, V_PERDU };
+
+// --- Réglages de la batterie de l'écran ---
+const uint32_t AUTONOMIE_MS = 110000;   // durée totale de lecture avec une batterie pleine
+const float COUT_REVEIL = 2.0f;         // % perdus à chaque allumage
+const uint32_t VEILLE_AUTO_MS = 15000;  // extinction sans toucher l'écran
+const float SEUIL_PLAT = 5.0f;          // en dessous : impossible d'allumer, il faut recharger
+const float GAIN_TAPE = 1.5f;           // % regagnés à chaque tape quand la batterie est à plat
+const uint32_t DUREE_AFFICHEE_S = 300;  // minuteur montré avant la partie
+
+// --- Expandeur CH422G (I2C) : rétroéclairage et resets ---
+const uint8_t PIN_SDA = 8, PIN_SCL = 9, PIN_TACTILE_INT = 4;
+const uint8_t EXIO_TP_RST = 1 << 1, EXIO_RETRO = 1 << 2, EXIO_LCD_RST = 1 << 3, EXIO_SD_CS = 1 << 4;
+
+bool ecrireExpandeur(uint8_t sorties) {
+  Wire.beginTransmission(0x24);
+  Wire.write(0x01);
+  if (Wire.endTransmission() != 0) return false;
+  Wire.beginTransmission(0x38);
+  Wire.write(sorties);
+  return Wire.endTransmission() == 0;
+}
+
+// --- Dalle RGB 800x480 ---
+Arduino_ESP32RGBPanel *panneau = new Arduino_ESP32RGBPanel(
+  5 /* DE */, 3 /* VSYNC */, 46 /* HSYNC */, 7 /* PCLK */,
+  1, 2, 42, 41, 40,       /* R3 à R7 */
+  39, 0, 45, 48, 47, 21,  /* G2 à G7 */
+  14, 38, 18, 17, 10,     /* B3 à B7 */
+  0, 8, 4, 8,             /* hsync : polarité, front porch, largeur, back porch */
+  0, 8, 4, 8,             /* vsync */
+  1 /* pclk_active_neg */, 16000000 /* fréquence pixel */);
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(800, 480, panneau, 0, true);
+
+// --- Couleurs (RGB565) ---
+constexpr uint16_t C(uint8_t r, uint8_t v, uint8_t b) { return ((r & 0xF8) << 8) | ((v & 0xFC) << 3) | (b >> 3); }
+const uint16_t NOIR = C(0, 0, 0), FOND = C(14, 18, 22), PANNEAU = C(30, 37, 44), TRAIT = C(70, 82, 94);
+const uint16_t ENCRE = C(236, 240, 244), DISCRET = C(150, 162, 174), ACCENT = C(255, 204, 64);
+const uint16_t ROUGE_VIF = C(230, 50, 40), VERT_VIF = C(50, 200, 90), ORANGE = C(245, 150, 30);
+const uint16_t TEINTE[NB_COULEURS] = {C(230, 50, 40), C(50, 200, 90), C(50, 110, 240), C(250, 200, 30), C(170, 70, 240), C(245, 245, 245)};
+const bool TEXTE_CLAIR[NB_COULEURS] = {true, false, true, false, true, false};
+const uint16_t TEINTE_FIL[NB_FILS] = {C(230, 50, 40), C(245, 245, 245), C(40, 44, 50), C(250, 200, 30)};
+const char* const NOM_COULEUR_FR[NB_COULEURS] = {"ROUGE", "VERT", "BLEU", "JAUNE", "VIOLET", "BLANC"};
+
+// --- Texte : police intégrée (CP437), avec conversion des accents depuis l'UTF-8 ---
+uint8_t versCP437(uint32_t u) {
+  if (u < 0x80) return (uint8_t)u;
+  switch (u) {
+    case 0xE9: return 0x82; case 0xE8: return 0x8A; case 0xEA: return 0x88; case 0xEB: return 0x89;
+    case 0xE0: return 0x85; case 0xE2: return 0x83; case 0xE7: return 0x87; case 0xEE: return 0x8C;
+    case 0xEF: return 0x8B; case 0xF4: return 0x93; case 0xF9: return 0x97; case 0xFB: return 0x96;
+    case 0xC9: return 0x90; case 0xC8: case 0xCA: return 'E'; case 0xC0: case 0xC2: return 'A';
+    case 0xC7: return 0x80; case 0xAB: return 0xAE; case 0xBB: return 0xAF;
+    case 0x2019: return '\''; case 0x2013: case 0x2014: return '-'; case 0x2026: return '.';
+    default: return '?';
+  }
+}
+uint32_t pointSuivant(const char*& s) {
+  uint32_t u = (uint8_t)*s++;
+  if (u < 0x80) return u;
+  if ((u & 0xE0) == 0xC0) { u = (u & 0x1F) << 6; if (*s) u |= (*s++ & 0x3F); return u; }
+  if ((u & 0xF0) == 0xE0) { u = (u & 0x0F) << 12; if (*s) u |= (uint32_t)(*s++ & 0x3F) << 6; if (*s) u |= (*s++ & 0x3F); return u; }
+  for (uint8_t i = 0; i < 3 && *s; i++) s++;
+  return '?';
+}
+int16_t largeurTexte(const char* s, uint8_t taille) {
+  int16_t n = 0;
+  while (*s) { pointSuivant(s); n++; }
+  return n * 6 * taille;
+}
+void texte(int16_t x, int16_t y, uint8_t taille, uint16_t couleur, const char* s) {
+  gfx->setTextSize(taille);
+  while (*s) {
+    gfx->drawChar(x, y, versCP437(pointSuivant(s)), couleur, couleur);  // fond = couleur : transparent
+    x += 6 * taille;
+  }
+}
+void texteCentre(int16_t cx, int16_t y, uint8_t taille, uint16_t couleur, const char* s) {
+  texte(cx - largeurTexte(s, taille) / 2, y, taille, couleur, s);
+}
+
+// --- Tactile GT911 ---
+uint8_t adrTactile = 0;
+bool gtLire(uint16_t reg, uint8_t* tampon, uint8_t n) {
+  Wire.beginTransmission(adrTactile);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(adrTactile, n) != n) return false;
+  for (uint8_t i = 0; i < n; i++) tampon[i] = Wire.read();
+  return true;
+}
+void gtEcrire(uint16_t reg, uint8_t v) {
+  Wire.beginTransmission(adrTactile);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  Wire.write(v);
+  Wire.endTransmission();
+}
+bool sonde(uint8_t adr) {
+  Wire.beginTransmission(adr);
+  return Wire.endTransmission() == 0;
+}
+// Renvoie true une fois par nouveau toucher (au moment où le doigt se pose).
+bool lireTape(uint32_t t, int16_t& x, int16_t& y) {
+  static uint32_t dernier = 0, vuA = 0;
+  static bool doigt = false;
+  if (!adrTactile || t - dernier < 12) return false;
+  dernier = t;
+  uint8_t etat = 0;
+  if (!gtLire(0x814E, &etat, 1)) return false;
+  if (!(etat & 0x80)) {
+    if (doigt && t - vuA > 150) doigt = false;
+    return false;
+  }
+  bool pose = false;
+  if ((etat & 0x0F) > 0) {
+    uint8_t p[4];
+    if (gtLire(0x8150, p, 4)) {
+      vuA = t;
+      if (!doigt) {
+        x = p[0] | (p[1] << 8);
+        y = p[2] | (p[3] << 8);
+        pose = true;
+      }
+      doigt = true;
+    }
+  } else {
+    doigt = false;
+  }
+  gtEcrire(0x814E, 0);
+  return pose;
+}
+
+// --- Radio : état de la bombe ---
+volatile bool paquetNouveau = false;
+PaquetEtat paquetRecu;
+void surReception(const esp_now_recv_info_t*, const uint8_t* donnees, int n) {
+  if (n != sizeof(PaquetEtat)) return;
+  PaquetEtat p;
+  memcpy(&p, donnees, sizeof(p));
+  if (p.magie != MAGIE_LIAISON || p.idBombe != ID_BOMBE) return;
+  paquetRecu = p;
+  paquetNouveau = true;
+}
+
+// --- État ---
+const char* const NOM_VUE[] = {"SANS_BOMBE", "ATTENTE", "LECTURE", "VEILLE", "PLAT", "GAGNE", "PERDU"};
+struct {
+  bool liaison = false;
+  uint8_t etat = ATTENTE, erreurs = 0, alerte = 0, partie = 0;
+  uint16_t resteS = DUREE_AFFICHEE_S;
+  bool perime = false;
+} bombe;
+uint32_t dernierPaquet = 0, dernierToucher = 0;
+float batterie = 100;
+bool allume = false;
+uint8_t page = 0;
+const uint8_t NB_PAGES = 5;
+const char* const NOM_PAGE[NB_PAGES] = {"BOMBE", "BOUTONS", "FILS", "COFFRE", "ALERTES"};
+
+Vue vueActuelle() {
+  if (!bombe.liaison) return V_SANS_BOMBE;
+  switch (bombe.etat) {
+    case EN_JEU: return allume ? V_LECTURE : batterie < SEUIL_PLAT ? V_PLAT : V_VEILLE;
+    case DESAMORCEE: return V_GAGNE;
+    case EXPLOSEE: return V_PERDU;
+    default: return V_ATTENTE;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dessin
+// ---------------------------------------------------------------------------
+const int16_t H_ENTETE = 64, Y_ONGLETS = 400;
+
+void pastille(int16_t x, int16_t y, int16_t l, int16_t h, uint16_t couleur) {
+  gfx->fillRoundRect(x, y, l, h, 5, couleur);
+  gfx->drawRoundRect(x, y, l, h, 5, TRAIT);
+}
+void etiquetteCouleur(int16_t x, int16_t y, uint8_t c) {  // pastille + nom de la couleur d'un témoin
+  pastille(x, y, 34, 26, TEINTE[c]);
+  texte(x + 44, y + 5, 2, ENCRE, NOM_COULEUR_FR[c]);
+}
+void caseFil(int16_t x, int16_t y, uint8_t fil) {  // petit rectangle à la couleur d'un fil, ou croix si débranché
+  if (fil == AUCUN) {
+    gfx->drawRect(x, y, 40, 15, DISCRET);
+    gfx->drawLine(x, y, x + 39, y + 14, DISCRET);
+    gfx->drawLine(x, y + 14, x + 39, y, DISCRET);
+  } else {
+    gfx->fillRect(x, y, 40, 15, TEINTE_FIL[fil]);
+    gfx->drawRect(x, y, 40, 15, DISCRET);
+  }
+}
+
+void dessinerEntete(Vue vue) {
+  gfx->fillRect(0, 0, 800, H_ENTETE, PANNEAU);
+  gfx->drawFastHLine(0, H_ENTETE - 1, 800, TRAIT);
+  // Minuteur
+  char tampon[12];
+  uint16_t s = bombe.liaison ? bombe.resteS : DUREE_AFFICHEE_S;
+  snprintf(tampon, sizeof(tampon), "%u:%02u", s / 60, s % 60);
+  uint16_t couleurTemps = vue == V_PERDU ? ROUGE_VIF : vue == V_GAGNE ? VERT_VIF : bombe.erreurs == 0 ? ENCRE : bombe.erreurs == 1 ? ACCENT : ROUGE_VIF;
+  texte(16, 10, 6, couleurTemps, tampon);
+  // Erreurs
+  for (uint8_t e = 0; e < MAX_ERREURS; e++) {
+    int16_t x = 200 + e * 46;
+    bool faute = e < bombe.erreurs;
+    gfx->fillRoundRect(x, 12, 38, 38, 5, faute ? ROUGE_VIF : FOND);
+    gfx->drawRoundRect(x, 12, 38, 38, 5, TRAIT);
+    if (faute) texteCentre(x + 19, 20, 3, ENCRE, "X");
+  }
+  // Indications du milieu
+  if (!bombe.liaison) texte(352, 24, 2, DISCRET, "bombe non détectée");
+  else if (bombe.perime) texte(352, 24, 2, ROUGE_VIF, "MANUEL PÉRIMÉ");
+  else if (bombe.alerte) {
+    gfx->fillRoundRect(350, 12, 130, 38, 5, ACCENT);
+    texteCentre(415, 20, 3, NOIR, "ALERTE");
+  }
+  if (vue == V_LECTURE) {
+    gfx->drawRoundRect(496, 12, 118, 38, 5, DISCRET);
+    texteCentre(555, 23, 2, ENCRE, "VEILLE");
+  }
+  // Batterie
+  int pct = (int)(batterie + 0.5f);
+  uint16_t couleurBat = pct > 50 ? VERT_VIF : pct > 20 ? ORANGE : ROUGE_VIF;
+  gfx->drawRoundRect(632, 14, 140, 34, 4, ENCRE);
+  gfx->fillRect(772, 24, 6, 14, ENCRE);
+  gfx->fillRect(635, 17, 134 * pct / 100, 28, couleurBat);
+  snprintf(tampon, sizeof(tampon), "%d %%", pct);
+  texteCentre(702, 23, 2, pct > 50 ? NOIR : ENCRE, tampon);
+}
+
+void dessinerOnglets() {
+  for (uint8_t i = 0; i < NB_PAGES; i++) {
+    bool actif = i == page;
+    gfx->fillRect(i * 160, Y_ONGLETS, 160, 480 - Y_ONGLETS, actif ? ACCENT : PANNEAU);
+    gfx->drawRect(i * 160, Y_ONGLETS, 160, 480 - Y_ONGLETS, TRAIT);
+    texteCentre(i * 160 + 80, Y_ONGLETS + 30, 3, actif ? NOIR : ENCRE, NOM_PAGE[i]);
+  }
+}
+
+void pageBombe() {
+  texte(20, 74, 3, ACCENT, "LA BOMBE");
+  texte(20, 110, 2, ENCRE, "- 3 erreurs = explosion. Chaque erreur accélère le minuteur.");
+  texte(20, 138, 2, ENCRE, "- Sur la barrette, les 3 premiers voyants sont les TÉMOINS 1, 2 et 3.");
+  texte(20, 160, 2, DISCRET, "  Un témoin s'éteint quand son module est désamorcé.");
+  texte(20, 188, 2, ENCRE, "- Le 4e voyant est le VOYANT DE SÉRIE. Il est :");
+  texte(60, 220, 3, ENCRE, "CHAUD");
+  const uint8_t chaud[3] = {ROUGE, JAUNE, VIOLET}, froid[3] = {VERT, BLEU, BLANC};
+  for (uint8_t i = 0; i < 3; i++) etiquetteCouleur(190 + i * 180, 220, chaud[i]);
+  texte(60, 260, 3, ENCRE, "FROID");
+  for (uint8_t i = 0; i < 3; i++) etiquetteCouleur(190 + i * 180, 260, froid[i]);
+  texte(20, 304, 2, ENCRE, "- Les 2 derniers voyants s'allument en rouge à chaque erreur.");
+  texte(20, 332, 2, ENCRE, "- Fais-toi décrire les couleurs, puis ouvre l'onglet du module.");
+  texte(20, 364, 2, ACCENT, "Pendant la partie, lire le manuel vide la batterie de cet écran.");
+}
+
+void pageBoutons() {
+  texte(20, 72, 3, ACCENT, "1. BOUTONS");
+  texte(230, 78, 2, ENCRE, "Couleur du TÉMOIN 1 : appuie dans cet ordre.");
+  for (uint8_t c = 0; c < NB_COULEURS; c++) {
+    int16_t y = 108 + c * 40;
+    etiquetteCouleur(20, y + 4, c);
+    for (uint8_t i = 0; i < LONGUEUR_BOUTONS; i++) {
+      uint8_t b = REGLE_BOUTONS[c][i];
+      int16_t x = 210 + i * 146;
+      pastille(x, y, 132, 34, TEINTE[b]);
+      texteCentre(x + 66, y + 9, 2, TEXTE_CLAIR[b] ? ENCRE : NOIR, NOM_COULEUR_FR[b]);
+    }
+  }
+  texte(20, 354, 2, ACCENT, "Voyant de série FROID (vert, bleu, blanc) : lis de DROITE à GAUCHE.");
+  texte(20, 376, 2, DISCRET, "Une faute : la séquence repart du début.");
+}
+
+void pageFils() {
+  texte(20, 70, 3, ACCENT, "2. FILS");
+  texte(170, 70, 2, ENCRE, "Couleur du TÉMOIN 2 + comment étaient les fils");
+  texte(170, 88, 2, ENCRE, "AU DÉPART, avant d'y toucher :");
+  const char* const titre[NB_DEPARTS] = {"EN ORDRE", "MÉLANGÉ", "EN VRAC"};
+  const char* const detail[NB_DEPARTS] = {"4 sur leur couleur", "1 à 3 sur la leur", "aucun sur la sienne"};
+  for (uint8_t d = 0; d < NB_DEPARTS; d++) {
+    int16_t x = 178 + d * 208;
+    texte(x, 110, 2, ACCENT, titre[d]);
+    texte(x, 128, 1, DISCRET, detail[d]);
+  }
+  for (uint8_t c = 0; c < NB_COULEURS; c++) {
+    int16_t y = 142 + c * 38;
+    etiquetteCouleur(20, y + 3, c);
+    for (uint8_t d = 0; d < NB_DEPARTS; d++)
+      for (uint8_t f = 0; f < NB_FILS; f++) {
+        int16_t x = 178 + d * 208 + f * 46;
+        caseFil(x, y, f);
+        caseFil(x, y + 17, REGLE_FILS[c][d][f]);
+      }
+  }
+  texte(20, 374, 2, DISCRET, "Haut : le départ. Bas : où le brancher (croix = débranché).");
+  gfx->fillRect(710, 370, 80, 24, ACCENT);
+  texteCentre(750, 375, 2, NOIR, "+ NOIR");
+}
+
+void pageCoffre() {
+  texte(20, 72, 3, ACCENT, "3. COFFRE");
+  texte(210, 70, 2, ENCRE, "Le point blanc de l'anneau suit la molette,");
+  texte(210, 88, 2, ENCRE, "comme une aiguille. 12 h = en haut.");
+  for (uint8_t c = 0; c < NB_COULEURS; c++) {
+    int16_t y = 116 + c * 38;
+    etiquetteCouleur(20, y + 2, c);
+    char tampon[8];
+    for (uint8_t i = 0; i < LONGUEUR_COFFRE; i++) {
+      snprintf(tampon, sizeof(tampon), "%u h", REGLE_COFFRE[c][i]);
+      texte(250 + i * 170, y + 3, 3, ENCRE, tampon);
+      if (i + 1 < LONGUEUR_COFFRE) texte(250 + i * 170 + 110, y + 3, 3, DISCRET, ">");
+    }
+  }
+  texte(20, 350, 2, ENCRE, "Couleur du TÉMOIN 3. À chaque heure : appui sur la molette.");
+  texte(20, 372, 2, ACCENT, "Ajoute 1 heure par erreur déjà commise (après 12 h : 1 h).");
+}
+
+void pageAlertes() {
+  texte(20, 72, 3, ACCENT, "ALERTES");
+  texte(180, 70, 2, ENCRE, "L'anneau clignote et la bombe sonne.");
+  texte(180, 88, 2, ENCRE, "Fais la bonne action avant la fin :");
+  static const char* const ACTION[NB_ACTIONS] = {"appuie sur le bouton NOIR", "appuie sur la molette",
+                                                 "fais un grand bruit", "ne touche à rien"};
+  for (uint8_t a = 0; a < NB_ALERTES; a++) {
+    int16_t y = 124 + a * 56;
+    uint8_t c = COULEUR_ALERTE[a];
+    pastille(20, y, 170, 44, TEINTE[c]);
+    texteCentre(105, y + 11, 3, TEXTE_CLAIR[c] ? ENCRE : NOIR, NOM_COULEUR_FR[c]);
+    texte(214, y + 11, 3, ENCRE, ACTION[ACTION_ALERTE[a]]);
+  }
+  texte(20, 358, 2, ACCENT, "Tout autre appui pendant l'alerte est une erreur.");
+  texte(20, 378, 2, DISCRET, "Tourner la molette ou toucher aux fils ne compte pas.");
+}
+
+void dessinerCorps(Vue vue) {
+  char tampon[40];
+  switch (vue) {
+    case V_SANS_BOMBE: case V_ATTENTE: case V_LECTURE:
+      gfx->fillRect(0, H_ENTETE, 800, Y_ONGLETS - H_ENTETE, FOND);
+      switch (page) {
+        case 0: pageBombe(); break;
+        case 1: pageBoutons(); break;
+        case 2: pageFils(); break;
+        case 3: pageCoffre(); break;
+        default: pageAlertes(); break;
+      }
+      dessinerOnglets();
+      break;
+    case V_VEILLE:
+      gfx->fillRect(0, H_ENTETE, 800, 480 - H_ENTETE, NOIR);
+      texteCentre(400, 170, 5, DISCRET, "ÉCRAN EN VEILLE");
+      texteCentre(400, 250, 3, ENCRE, "Touche l'écran pour lire le manuel");
+      texteCentre(400, 300, 2, DISCRET, "Chaque allumage et chaque seconde de lecture vident la batterie.");
+      break;
+    case V_PLAT:
+      gfx->fillRect(0, H_ENTETE, 800, 480 - H_ENTETE, NOIR);
+      texteCentre(400, 160, 5, ROUGE_VIF, "BATTERIE À PLAT");
+      texteCentre(400, 240, 3, ENCRE, "Tapote l'écran pour la recharger");
+      snprintf(tampon, sizeof(tampon), "Le manuel revient à %d %%", (int)SEUIL_PLAT);
+      texteCentre(400, 290, 2, DISCRET, tampon);
+      break;
+    case V_GAGNE:
+      gfx->fillRect(0, H_ENTETE, 800, 480 - H_ENTETE, C(10, 70, 35));
+      texteCentre(400, 170, 6, ENCRE, "BOMBE DÉSAMORCÉE");
+      snprintf(tampon, sizeof(tampon), "Il restait %u:%02u", bombe.resteS / 60, bombe.resteS % 60);
+      texteCentre(400, 260, 4, ENCRE, tampon);
+      texteCentre(400, 340, 2, ENCRE, "Bouton NOIR de la bombe pour rejouer.");
+      break;
+    case V_PERDU:
+      gfx->fillRect(0, H_ENTETE, 800, 480 - H_ENTETE, C(120, 14, 10));
+      texteCentre(400, 150, 12, ENCRE, "BOUM");
+      texteCentre(400, 290, 3, ENCRE, bombe.erreurs >= MAX_ERREURS ? "Trois erreurs." : "Le temps est écoulé.");
+      texteCentre(400, 350, 2, ENCRE, "Bouton NOIR de la bombe pour rejouer.");
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
+void tape(int16_t x, int16_t y, uint32_t t) {
+  Vue vue = vueActuelle();
+  Serial.printf("Tape %d,%d (vue %s)\n", x, y, NOM_VUE[vue]);
+  switch (vue) {
+    case V_VEILLE:
+      batterie -= COUT_REVEIL;
+      if (batterie < 0) batterie = 0;
+      allume = batterie >= SEUIL_PLAT;
+      dernierToucher = t;
+      break;
+    case V_PLAT:
+      batterie += GAIN_TAPE;
+      break;
+    case V_LECTURE:
+      dernierToucher = t;
+      if (y < H_ENTETE && x >= 480 && x <= 630) allume = false;
+      else if (y >= Y_ONGLETS) page = min(x / 160, NB_PAGES - 1);
+      break;
+    case V_SANS_BOMBE: case V_ATTENTE:
+      if (y >= Y_ONGLETS) page = min(x / 160, NB_PAGES - 1);
+      break;
+    default: break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.println("\nSANG-FROID : écran de l'expert");
+  Serial.printf("PSRAM : %u octets%s\n", (unsigned)ESP.getPsramSize(), psramFound() ? "" : "  <-- ABSENTE : Outils > PSRAM > OPI PSRAM");
+
+  Wire.begin(PIN_SDA, PIN_SCL);
+  // Reset de l'écran et du tactile. INT tenu à 0 pendant le reset : le GT911 prend l'adresse 0x5D.
+  pinMode(PIN_TACTILE_INT, OUTPUT);
+  digitalWrite(PIN_TACTILE_INT, LOW);
+  bool expandeur = ecrireExpandeur(EXIO_SD_CS);
+  delay(20);
+  ecrireExpandeur(EXIO_SD_CS | EXIO_LCD_RST | EXIO_TP_RST);
+  delay(120);
+  pinMode(PIN_TACTILE_INT, INPUT);
+  Serial.printf("Expandeur CH422G : %s\n", expandeur ? "OK" : "PAS DE REPONSE");
+  adrTactile = sonde(0x5D) ? 0x5D : sonde(0x14) ? 0x14 : 0;
+  Serial.printf("Tactile GT911 : %s\n", adrTactile ? "OK" : "PAS DE REPONSE");
+
+  Serial.printf("Ecran : %s\n", gfx->begin() ? "OK" : "ECHEC de l'initialisation");
+  gfx->fillScreen(FOND);
+  ecrireExpandeur(EXIO_SD_CS | EXIO_LCD_RST | EXIO_TP_RST | EXIO_RETRO);
+
+  WiFi.mode(WIFI_STA);
+  bool radio = esp_now_init() == ESP_OK && esp_now_register_recv_cb(surReception) == ESP_OK;
+  Serial.printf("Radio ESP-NOW : %s\n", radio ? "OK" : "ECHEC");
+  Serial.println("Clavier : 1 à 5 = onglet, w = toucher le milieu, v = veille, d = état");
+}
+
+void loop() {
+  static uint32_t avant = 0;
+  static Vue vueDessinee = (Vue)255;
+  static uint8_t pageDessinee = 255;
+  static uint32_t signature = 0xFFFFFFFF;
+  uint32_t t = millis(), dt = t - avant;
+  avant = t;
+
+  // 1. Radio
+  if (paquetNouveau) {
+    noInterrupts();
+    PaquetEtat p = paquetRecu;
+    paquetNouveau = false;
+    interrupts();
+    bool nouvellePartie = p.etat == EN_JEU && (bombe.etat != EN_JEU || p.partie != bombe.partie || !bombe.liaison);
+    bombe.liaison = true;
+    bombe.etat = p.etat;
+    bombe.erreurs = p.etat == ATTENTE ? 0 : p.erreurs;
+    bombe.alerte = p.alerte;
+    bombe.partie = p.partie;
+    bombe.resteS = p.etat == ATTENTE ? DUREE_AFFICHEE_S : p.resteS;
+    bombe.perime = p.sommeRegles != sommeRegles();
+    dernierPaquet = t;
+    if (nouvellePartie) {
+      batterie = 100;
+      allume = false;
+      page = 0;
+      Serial.println("Nouvelle partie : batterie à 100 %, écran en veille");
+    }
+  }
+  if (bombe.liaison && t - dernierPaquet > 3000) {
+    bombe.liaison = false;
+    bombe.etat = ATTENTE;
+    bombe.erreurs = 0;
+    bombe.alerte = 0;
+    Serial.println("Liaison avec la bombe perdue");
+  }
+
+  // 2. Toucher (ou clavier, pour les essais)
+  int16_t x, y;
+  if (lireTape(t, x, y)) tape(x, y, t);
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c >= '1' && c <= '5') tape((c - '1') * 160 + 80, 440, t);
+    else if (c == 'w') tape(400, 240, t);
+    else if (c == 'v') tape(555, 30, t);
+    else if (c == 'd')
+      Serial.printf("ETAT vue=%s page=%s batterie=%d%% liaison=%d etat=%s reste=%us erreurs=%u alerte=%u perime=%d tactile=0x%02X\n",
+                    NOM_VUE[vueActuelle()], NOM_PAGE[page], (int)(batterie + 0.5f), bombe.liaison, NOM_ETAT[bombe.etat],
+                    bombe.resteS, bombe.erreurs, bombe.alerte, bombe.perime, adrTactile);
+  }
+
+  // 3. Batterie : elle ne se vide que pendant la lecture, en cours de partie
+  if (vueActuelle() == V_LECTURE) {
+    batterie -= 100.0f * dt / AUTONOMIE_MS;
+    if (batterie <= 0) {
+      batterie = 0;
+      allume = false;
+    } else if (t - dernierToucher > VEILLE_AUTO_MS) {
+      allume = false;
+    }
+  }
+  if (batterie > 100) batterie = 100;
+
+  // 4. Dessin : seulement ce qui a changé
+  Vue vue = vueActuelle();
+  bool corps = vue != vueDessinee || (page != pageDessinee && (vue == V_LECTURE || vue == V_ATTENTE || vue == V_SANS_BOMBE));
+  uint32_t sig = ((uint32_t)vue << 28) ^ ((uint32_t)bombe.resteS << 12) ^ ((uint32_t)bombe.erreurs << 9) ^ ((uint32_t)bombe.alerte << 8) ^
+                 ((uint32_t)bombe.perime << 7) ^ (uint32_t)(batterie + 0.5f);
+  if (corps) {
+    dessinerCorps(vue);
+    vueDessinee = vue;
+    pageDessinee = page;
+  }
+  if (corps || sig != signature) {
+    dessinerEntete(vue);
+    signature = sig;
+  }
+}

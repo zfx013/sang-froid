@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Câblage de la bombe Sang-Froid</title>
+<meta name="claude:search" content="Schéma de câblage d'un contrôleur de jeu en forme de bombe, construit autour d'une carte ESP32-WROOM-32E. Un dessin montre chaque composant relié à sa broche : boutons, prises de fils, molette, micro, anneau de LED et témoins. Une liste à cocher permet de suivre les branchements pendant le montage. Plan de montage, wiring diagram, pinout.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Mise en page : une colonne, le schéma en pleine largeur, puis la liste à cocher en grille de cartes. */
+:root {
+  --fond: #f2f4f1; --surface: #ffffff; --encre: #18221f; --discret: #5d6b66; --trait: #cdd5d0;
+  --carte: #1f4a3d; --carte-encre: #eef5f1;
+  --w-ana: #1c6fd1; --w-led: #0f8a4b; --w-mol: #8a3fc4; --w-btn: #c26a00; --w-fil: #0b8a94;
+  --w-p33: #c8322c; --w-p5: #d9541a; --w-gnd: #46524d;
+  --alerte: #a3261f; --alerte-fond: #fbeceb;
+  --titre: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --texte: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --fond: #121816; --surface: #1a2220; --encre: #e7eeea; --discret: #9aa8a2; --trait: #33403b;
+    --carte: #2b6a57; --carte-encre: #f1f8f4;
+    --w-ana: #6aaeff; --w-led: #4fd18b; --w-mol: #c592f2; --w-btn: #f0a43c; --w-fil: #4fd0d9;
+    --w-p33: #ff7a72; --w-p5: #ff9a5c; --w-gnd: #a9b6b0;
+    --alerte: #ff9a92; --alerte-fond: #33201e;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fond: #121816; --surface: #1a2220; --encre: #e7eeea; --discret: #9aa8a2; --trait: #33403b;
+  --carte: #2b6a57; --carte-encre: #f1f8f4;
+  --w-ana: #6aaeff; --w-led: #4fd18b; --w-mol: #c592f2; --w-btn: #f0a43c; --w-fil: #4fd0d9;
+  --w-p33: #ff7a72; --w-p5: #ff9a5c; --w-gnd: #a9b6b0;
+  --alerte: #ff9a92; --alerte-fond: #33201e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--encre); font: 16px/1.5 var(--texte); }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1 { font: 600 2rem/1.1 var(--titre); margin: 0 0 6px; text-wrap: balance; }
+h2 { font: 600 1.3rem/1.2 var(--titre); margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.chapo { color: var(--discret); }
+.alerte { background: var(--alerte-fond); border-left: 4px solid var(--alerte); padding: 12px 14px; border-radius: 4px; }
+.alerte strong { color: var(--alerte); }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--trait); border-radius: 8px; padding: 12px; }
+.defile { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 680px; height: auto; }
+figcaption { color: var(--discret); font-size: .9rem; padding: 10px 4px 2px; max-width: 75ch; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 0; padding: 10px 4px 0; font-size: .88rem; }
+.legende li { display: flex; align-items: center; gap: 6px; }
+.legende i { width: 22px; height: 4px; border-radius: 2px; display: block; }
+/* SVG */
+.comp { fill: var(--surface); stroke: var(--trait); stroke-width: 1.5; }
+.rail { fill: none; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.r-p33 { stroke: var(--w-p33); } .r-p5 { stroke: var(--w-p5); } .r-gnd { stroke: var(--w-gnd); }
+.carte { fill: var(--carte); }
+.module { fill: none; stroke: var(--carte-encre); stroke-opacity: .45; stroke-width: 1.5; }
+.modtxt { fill: var(--carte-encre); fill-opacity: .6; font: 500 12px var(--mono); letter-spacing: .08em; }
+.usb { fill: var(--discret); }
+.nom { fill: var(--encre); font: 600 14px var(--texte); }
+figure svg rect.carte + text.nom, .carte ~ .nomc { fill: var(--carte-encre); }
+.sub { fill: var(--discret); font: 400 11px var(--texte); }
+.borne { fill: var(--discret); font: 500 12px var(--mono); }
+.pin { fill: var(--carte-encre); font: 600 13px var(--mono); }
+.pin.off { fill-opacity: .38; font-weight: 400; }
+.dot.off { fill: var(--carte-encre); fill-opacity: .3; }
+.wire { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+/* schéma de principe */
+.large svg { min-width: 860px; }
+.sw { fill: none; stroke: var(--encre); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sd { stroke-dasharray: 5 4; }
+.sb { fill: var(--surface); stroke: var(--encre); stroke-width: 1.8; }
+.su { fill: var(--fond); stroke: var(--encre); stroke-width: 2.4; }
+.so { fill: var(--surface); stroke: var(--encre); stroke-width: 1.8; }
+.sj { fill: var(--encre); }
+.st { fill: var(--encre); font: 400 13px var(--texte); }
+.ss { fill: var(--discret); font: 400 11.5px var(--texte); }
+.sref { fill: var(--encre); font: 600 14px var(--mono); }
+.spin { fill: var(--encre); font: 500 11.5px var(--mono); }
+.snet { fill: var(--w-ana); font: 500 11px var(--mono); }
+.spw { font: 600 12px var(--mono); }
+.spw.p33 { fill: var(--w-p33); } .spw.p5 { fill: var(--w-p5); }
+.w-ana { stroke: var(--w-ana); } .w-led { stroke: var(--w-led); } .w-mol { stroke: var(--w-mol); } .w-btn { stroke: var(--w-btn); } .w-fil { stroke: var(--w-fil); }
+.w-p33 { stroke: var(--w-p33); } .w-p5 { stroke: var(--w-p5); } .w-gnd { stroke: var(--w-gnd); }
+.f-ana { fill: var(--w-ana); } .f-led { fill: var(--w-led); } .f-mol { fill: var(--w-mol); } .f-btn { fill: var(--w-btn); } .f-fil { fill: var(--w-fil); }
+.f-p33 { fill: var(--w-p33); } .f-p5 { fill: var(--w-p5); } .f-gnd { fill: var(--w-gnd); }
+.dot { stroke: var(--carte); stroke-width: 2; }
+.chip { fill: none; stroke-width: 1.5; }
+.c-p33 { stroke: var(--w-p33); } .c-p5 { stroke: var(--w-p5); } .c-gnd { stroke: var(--w-gnd); }
+.chiptxt { fill: var(--encre); font: 500 10px var(--mono); }
+.sw { stroke: var(--encre); stroke-width: 1; }
+.sw-rouge { fill: #d92c26; } .sw-vert { fill: #1e9e4a; } .sw-bleu { fill: #1f6fe0; } .sw-jaune { fill: #f2c318; } .sw-noir { fill: #111; }
+/* liste à cocher */
+.suivi { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.suivi output { font: 600 1rem var(--mono); font-variant-numeric: tabular-nums; }
+button { font: 500 .9rem var(--texte); color: var(--encre); background: var(--surface); border: 1px solid var(--trait); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--w-ana); outline-offset: 2px; }
+.groupes { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.groupe { background: var(--surface); border: 1px solid var(--trait); border-radius: 8px; padding: 12px 14px; }
+.groupe h3 { font: 600 1rem var(--texte); margin: 0 0 6px; }
+.groupe label { display: grid; grid-template-columns: 24px 1fr; gap: 8px; align-items: start; padding: 7px 0; border-top: 1px solid var(--trait); cursor: pointer; }
+.groupe input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--w-led); }
+.groupe .vers { font-family: var(--mono); font-size: .9rem; color: var(--discret); display: block; }
+.groupe input:checked + span { color: var(--discret); text-decoration: line-through; }
+ol.pieges { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; }
+code { font-family: var(--mono); font-size: .92em; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Câblage de la bombe Sang-Froid</h1>
+  <p class="chapo">Carte DFRobot FireBeetle 2 ESP32-E (module ESP32-WROOM-32E). Les numéros sont ceux du fichier <code>config.h</code> du croquis.</p>
+</header>
+
+<p class="alerte"><strong>Le micro s'alimente en 3,3 V, jamais sur VCC.</strong> La molette n'a pas d'alimentation : elle ne va qu'à ses broches et au GND. Une entrée de l'ESP32 qui reçoit 5 V peut être détruite. Seules les LED (anneau et témoins) vont sur VCC, qui donne 5 V en USB et environ 4 V sur batterie.</p>
+
+<section>
+<h2>Schéma électronique</h2>
+<figure>
+  <div class="defile large"><svg viewBox="0 0 1320 960" role="img" aria-label="Schéma électronique de principe : la carte ESP32 U1, ses neuf entrées tout ou rien reliées à la masse par des boutons et des prises, un micro, un encodeur et deux lignes de LED adressables"><rect x="560" y="60" width="200" height="850" class="su"/><text x="660.0" y="300" text-anchor="middle" class="sref">U1</text><text x="660.0" y="320" text-anchor="middle" class="st">FireBeetle 2 ESP32-E</text><text x="660.0" y="337" text-anchor="middle" class="ss">ESP32-WROOM-32E</text><text x="610" y="76" text-anchor="middle" class="spin">3V3</text><polyline points="610,60 610,32" class="sw"/><line x1="601" y1="32" x2="619" y2="32" class="sw"/><text x="610" y="26" text-anchor="middle" class="spw p33">+3V3</text><text x="710" y="76" text-anchor="middle" class="spin">VCC</text><polyline points="710,60 710,32" class="sw"/><line x1="701" y1="32" x2="719" y2="32" class="sw"/><text x="710" y="26" text-anchor="middle" class="spw p5">+5V</text><text x="660" y="902" text-anchor="middle" class="spin">GND</text><polyline points="660,910 660,932" class="sw"/><line x1="649" y1="932" x2="671" y2="932" class="sw"/><line x1="653" y1="937" x2="667" y2="937" class="sw"/><line x1="657" y1="942" x2="663" y2="942" class="sw"/><text x="770" y="28" text-anchor="start" class="ss">USB ou batterie 5 V</text><rect x="150" y="80" width="180" height="80" class="sb"/><text x="330" y="72" text-anchor="end" class="sref">MK1</text><text x="240" y="116" text-anchor="middle" class="st">Grove Sound</text><text x="240" y="133" text-anchor="middle" class="st">Sensor v1.7</text><text x="324" y="108" text-anchor="end" class="spin">SIG</text><text x="160" y="152" text-anchor="start" class="ss">NC libre</text><polyline points="330,100 530,100" class="sw"/><polyline points="530,100 560,100" class="sw"/><text x="568" y="104" text-anchor="start" class="spin">IO36 (A0)</text><text x="178" y="94" text-anchor="middle" class="spin">VCC</text><polyline points="178,80 178,52" class="sw"/><line x1="169" y1="52" x2="187" y2="52" class="sw"/><text x="178" y="46" text-anchor="middle" class="spw p33">+3V3</text><text x="290" y="154" text-anchor="middle" class="spin">GND</text><polyline points="290,160 290,180" class="sw"/><line x1="279" y1="180" x2="301" y2="180" class="sw"/><line x1="283" y1="185" x2="297" y2="185" class="sw"/><line x1="287" y1="190" x2="293" y2="190" class="sw"/><text x="430" y="92" text-anchor="middle" class="snet">MICRO</text><rect x="150" y="580" width="180" height="140" class="sb"/><text x="330" y="572" text-anchor="end" class="sref">ENC1</text><text x="215" y="646" text-anchor="middle" class="st">Encodeur</text><text x="215" y="663" text-anchor="middle" class="st">rotatif à crans</text><text x="215" y="679" text-anchor="middle" class="ss">(EC11 nu, 5 pattes)</text><text x="324" y="614" text-anchor="end" class="spin">A</text><polyline points="330,610 530,610" class="sw"/><polyline points="530,610 560,610" class="sw"/><text x="568" y="614" text-anchor="start" class="spin">IO25</text><text x="430" y="602" text-anchor="middle" class="snet">ENC_A</text><text x="324" y="654" text-anchor="end" class="spin">B</text><polyline points="330,650 530,650" class="sw"/><polyline points="530,650 560,650" class="sw"/><text x="568" y="654" text-anchor="start" class="spin">IO26</text><text x="430" y="642" text-anchor="middle" class="snet">ENC_B</text><text x="324" y="694" text-anchor="end" class="spin">S1</text><polyline points="330,690 530,690" class="sw"/><polyline points="530,690 560,690" class="sw"/><text x="568" y="694" text-anchor="start" class="spin">IO4</text><text x="430" y="682" text-anchor="middle" class="snet">ENC_SW</text><text x="200" y="714" text-anchor="middle" class="spin">C</text><polyline points="200,720 200,740" class="sw"/><line x1="189" y1="740" x2="211" y2="740" class="sw"/><line x1="193" y1="745" x2="207" y2="745" class="sw"/><line x1="197" y1="750" x2="203" y2="750" class="sw"/><text x="290" y="714" text-anchor="middle" class="spin">S2</text><polyline points="290,720 290,740" class="sw"/><line x1="279" y1="740" x2="301" y2="740" class="sw"/><line x1="283" y1="745" x2="297" y2="745" class="sw"/><line x1="287" y1="750" x2="293" y2="750" class="sw"/><polyline points="760,100 790,100" class="sw"/><text x="752" y="104" text-anchor="end" class="spin">IO13</text><polyline points="790,100 916,100" class="sw"/><polyline points="964,100 1090,100" class="sw"/><circle cx="920" cy="100" r="4" class="so"/><circle cx="960" cy="100" r="4" class="so"/><line x1="914" y1="89" x2="966" y2="89" class="sw"/><line x1="940" y1="89" x2="940" y2="79" class="sw"/><line x1="932" y1="79" x2="948" y2="79" class="sw"/><text x="1104" y="96" text-anchor="start" class="sref">SW1</text><text x="1104" y="112" text-anchor="start" class="ss">bouton ROUGE</text><circle cx="1090" cy="100" r="3.6" class="sj"/><polyline points="760,156 790,156" class="sw"/><text x="752" y="160" text-anchor="end" class="spin">IO14</text><polyline points="790,156 916,156" class="sw"/><polyline points="964,156 1090,156" class="sw"/><circle cx="920" cy="156" r="4" class="so"/><circle cx="960" cy="156" r="4" class="so"/><line x1="914" y1="145" x2="966" y2="145" class="sw"/><line x1="940" y1="145" x2="940" y2="135" class="sw"/><line x1="932" y1="135" x2="948" y2="135" class="sw"/><text x="1104" y="152" text-anchor="start" class="sref">SW2</text><text x="1104" y="168" text-anchor="start" class="ss">bouton VERT</text><circle cx="1090" cy="156" r="3.6" class="sj"/><polyline points="760,212 790,212" class="sw"/><text x="752" y="216" text-anchor="end" class="spin">IO16</text><polyline points="790,212 916,212" class="sw"/><polyline points="964,212 1090,212" class="sw"/><circle cx="920" cy="212" r="4" class="so"/><circle cx="960" cy="212" r="4" class="so"/><line x1="914" y1="201" x2="966" y2="201" class="sw"/><line x1="940" y1="201" x2="940" y2="191" class="sw"/><line x1="932" y1="191" x2="948" y2="191" class="sw"/><text x="1104" y="208" text-anchor="start" class="sref">SW3</text><text x="1104" y="224" text-anchor="start" class="ss">bouton BLEU</text><circle cx="1090" cy="212" r="3.6" class="sj"/><polyline points="760,268 790,268" class="sw"/><text x="752" y="272" text-anchor="end" class="spin">IO17</text><polyline points="790,268 916,268" class="sw"/><polyline points="964,268 1090,268" class="sw"/><circle cx="920" cy="268" r="4" class="so"/><circle cx="960" cy="268" r="4" class="so"/><line x1="914" y1="257" x2="966" y2="257" class="sw"/><line x1="940" y1="257" x2="940" y2="247" class="sw"/><line x1="932" y1="247" x2="948" y2="247" class="sw"/><text x="1104" y="264" text-anchor="start" class="sref">SW4</text><text x="1104" y="280" text-anchor="start" class="ss">bouton JAUNE</text><circle cx="1090" cy="268" r="3.6" class="sj"/><polyline points="760,324 790,324" class="sw"/><text x="752" y="328" text-anchor="end" class="spin">IO18</text><polyline points="790,324 916,324" class="sw"/><polyline points="964,324 1090,324" class="sw"/><circle cx="920" cy="324" r="4" class="so"/><circle cx="960" cy="324" r="4" class="so"/><line x1="914" y1="313" x2="966" y2="313" class="sw"/><line x1="940" y1="313" x2="940" y2="303" class="sw"/><line x1="932" y1="303" x2="948" y2="303" class="sw"/><text x="1104" y="320" text-anchor="start" class="sref">SW5</text><text x="1104" y="336" text-anchor="start" class="ss">bouton NOIR</text><circle cx="1090" cy="324" r="3.6" class="sj"/><polyline points="760,380 790,380" class="sw"/><text x="752" y="384" text-anchor="end" class="spin">IO19</text><polyline points="790,380 916,380" class="sw"/><polyline points="964,380 1090,380" class="sw"/><circle cx="920" cy="380" r="4" class="so"/><circle cx="960" cy="380" r="4" class="so"/><path d="M920 376 Q940 350 960 376" class="sw sd"/><text x="1104" y="376" text-anchor="start" class="sref">J1</text><text x="1104" y="392" text-anchor="start" class="ss">prise A, fil amovible</text><circle cx="1090" cy="380" r="3.6" class="sj"/><polyline points="760,436 790,436" class="sw"/><text x="752" y="440" text-anchor="end" class="spin">IO21</text><polyline points="790,436 916,436" class="sw"/><polyline points="964,436 1090,436" class="sw"/><circle cx="920" cy="436" r="4" class="so"/><circle cx="960" cy="436" r="4" class="so"/><path d="M920 432 Q940 406 960 432" class="sw sd"/><text x="1104" y="432" text-anchor="start" class="sref">J2</text><text x="1104" y="448" text-anchor="start" class="ss">prise B, fil amovible</text><circle cx="1090" cy="436" r="3.6" class="sj"/><polyline points="760,492 790,492" class="sw"/><text x="752" y="496" text-anchor="end" class="spin">IO22</text><polyline points="790,492 916,492" class="sw"/><polyline points="964,492 1090,492" class="sw"/><circle cx="920" cy="492" r="4" class="so"/><circle cx="960" cy="492" r="4" class="so"/><path d="M920 488 Q940 462 960 488" class="sw sd"/><text x="1104" y="488" text-anchor="start" class="sref">J3</text><text x="1104" y="504" text-anchor="start" class="ss">prise C, fil amovible</text><circle cx="1090" cy="492" r="3.6" class="sj"/><polyline points="760,548 790,548" class="sw"/><text x="752" y="552" text-anchor="end" class="spin">IO23</text><polyline points="790,548 916,548" class="sw"/><polyline points="964,548 1090,548" class="sw"/><circle cx="920" cy="548" r="4" class="so"/><circle cx="960" cy="548" r="4" class="so"/><path d="M920 544 Q940 518 960 544" class="sw sd"/><text x="1104" y="544" text-anchor="start" class="sref">J4</text><text x="1104" y="560" text-anchor="start" class="ss">prise D, fil amovible</text><circle cx="1090" cy="548" r="3.6" class="sj"/><polyline points="1090,100 1090,548" class="sw"/><polyline points="1090,548 1090,578" class="sw"/><line x1="1079" y1="578" x2="1101" y2="578" class="sw"/><line x1="1083" y1="583" x2="1097" y2="583" class="sw"/><line x1="1087" y1="588" x2="1093" y2="588" class="sw"/><text x="1010" y="66" text-anchor="middle" class="ss">tirage interne (INPUT_PULLUP) : 0 = appuyé / branché</text><rect x="900" y="640" width="190" height="80" class="sb"/><text x="1090" y="632" text-anchor="end" class="sref">LED1</text><text x="995" y="678" text-anchor="middle" class="st">Anneau NeoPixel</text><text x="995" y="695" text-anchor="middle" class="ss">12 × WS2812</text><text x="906" y="684" text-anchor="start" class="spin">DIN</text><text x="1084" y="684" text-anchor="end" class="spin">DOUT</text><polyline points="760,680 790,680" class="sw"/><text x="752" y="684" text-anchor="end" class="spin">IO15</text><polyline points="790,680 900,680" class="sw"/><text x="845" y="672" text-anchor="middle" class="snet">ANNEAU</text><polyline points="1090,680 1112,680" class="sw"/><path d="M1107 675 L1117 685 M1117 675 L1107 685" class="sw"/><text x="930" y="654" text-anchor="middle" class="spin">5V</text><polyline points="930,640 930,618" class="sw"/><line x1="921" y1="618" x2="939" y2="618" class="sw"/><text x="930" y="612" text-anchor="middle" class="spw p5">+5V</text><text x="1060" y="714" text-anchor="middle" class="spin">GND</text><polyline points="1060,720 1060,738" class="sw"/><line x1="1049" y1="738" x2="1071" y2="738" class="sw"/><line x1="1053" y1="743" x2="1067" y2="743" class="sw"/><line x1="1057" y1="748" x2="1063" y2="748" class="sw"/><polyline points="760,850 790,850" class="sw"/><text x="752" y="854" text-anchor="end" class="spin">IO2</text><polyline points="790,850 840,850" class="sw"/><text x="815" y="842" text-anchor="middle" class="snet">TEMOINS</text><rect x="840" y="816" width="90" height="68" class="sb"/><text x="840" y="808" text-anchor="start" class="sref">LED2</text><text x="885" y="838" text-anchor="middle" class="st">WS2812</text><text x="885" y="874" text-anchor="middle" class="ss">témoin 1</text><text x="845" y="854" text-anchor="start" class="spin">DIN</text><text x="925" y="854" text-anchor="end" class="spin">DOUT</text><polyline points="930,850 960,850" class="sw"/><polyline points="910,816 910,798" class="sw"/><line x1="901" y1="798" x2="919" y2="798" class="sw"/><text x="910" y="792" text-anchor="middle" class="spw p5">+5V</text><polyline points="910,884 910,900" class="sw"/><line x1="899" y1="900" x2="921" y2="900" class="sw"/><line x1="903" y1="905" x2="917" y2="905" class="sw"/><line x1="907" y1="910" x2="913" y2="910" class="sw"/><rect x="960" y="816" width="90" height="68" class="sb"/><text x="960" y="808" text-anchor="start" class="sref">LED3</text><text x="1005" y="838" text-anchor="middle" class="st">WS2812</text><text x="1005" y="874" text-anchor="middle" class="ss">témoin 2</text><text x="965" y="854" text-anchor="start" class="spin">DIN</text><text x="1045" y="854" text-anchor="end" class="spin">DOUT</text><polyline points="1050,850 1080,850" class="sw"/><polyline points="1030,816 1030,798" class="sw"/><line x1="1021" y1="798" x2="1039" y2="798" class="sw"/><text x="1030" y="792" text-anchor="middle" class="spw p5">+5V</text><polyline points="1030,884 1030,900" class="sw"/><line x1="1019" y1="900" x2="1041" y2="900" class="sw"/><line x1="1023" y1="905" x2="1037" y2="905" class="sw"/><line x1="1027" y1="910" x2="1033" y2="910" class="sw"/><rect x="1080" y="816" width="90" height="68" class="sb"/><text x="1080" y="808" text-anchor="start" class="sref">LED4</text><text x="1125" y="838" text-anchor="middle" class="st">WS2812</text><text x="1125" y="874" text-anchor="middle" class="ss">témoin 3</text><text x="1085" y="854" text-anchor="start" class="spin">DIN</text><text x="1165" y="854" text-anchor="end" class="spin">DOUT</text><polyline points="1170,850 1200,850" class="sw"/><polyline points="1150,816 1150,798" class="sw"/><line x1="1141" y1="798" x2="1159" y2="798" class="sw"/><text x="1150" y="792" text-anchor="middle" class="spw p5">+5V</text><polyline points="1150,884 1150,900" class="sw"/><line x1="1139" y1="900" x2="1161" y2="900" class="sw"/><line x1="1143" y1="905" x2="1157" y2="905" class="sw"/><line x1="1147" y1="910" x2="1153" y2="910" class="sw"/><rect x="1200" y="816" width="90" height="68" class="sb"/><text x="1200" y="808" text-anchor="start" class="sref">LED5</text><text x="1245" y="838" text-anchor="middle" class="st">WS2812</text><text x="1245" y="874" text-anchor="middle" class="ss">témoin 4</text><text x="1205" y="854" text-anchor="start" class="spin">DIN</text><text x="1285" y="854" text-anchor="end" class="spin">DOUT</text><polyline points="1290,850 1306,850" class="sw"/><path d="M1301 845 L1311 855 M1311 845 L1301 855" class="sw"/><polyline points="1270,816 1270,798" class="sw"/><line x1="1261" y1="798" x2="1279" y2="798" class="sw"/><text x="1270" y="792" text-anchor="middle" class="spw p5">+5V</text><polyline points="1270,884 1270,900" class="sw"/><line x1="1259" y1="900" x2="1281" y2="900" class="sw"/><line x1="1263" y1="905" x2="1277" y2="905" class="sw"/><line x1="1267" y1="910" x2="1273" y2="910" class="sw"/><rect x="40" y="820" width="400" height="92" class="sb"/><line x1="40" y1="852" x2="440" y2="852" class="sw"/><text x="52" y="842" text-anchor="start" class="sref">SANG-FROID · contrôleur « bombe »</text><text x="52" y="872" text-anchor="start" class="st">Schéma de principe · rév. C · 09/12/2026</text><text x="52" y="892" text-anchor="start" class="ss">U1 : carte « FireBeetle 2 ESP32-E » · +5V = broche VCC</text><text x="52" y="906" text-anchor="start" class="ss">× = sortie non connectée</text></svg></div>
+  <figcaption>Schéma de principe. Les neuf boutons et prises ferment chacun une entrée vers la masse commune ; les LED adressables reçoivent leurs données sur deux lignes, l'anneau d'un côté, les quatre témoins en chaîne de l'autre. Sur une tablette, pincez pour zoomer ou faites défiler le schéma latéralement.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Vue de la carte</h2>
+<figure>
+  <div class="defile"><svg viewBox="0 0 920 905" role="img" aria-label="Chaque composant de la bombe relié à sa broche sur la carte FireBeetle 2 ESP32-E, vue de dessous"><rect x="20" y="213" width="240" height="34" rx="6" class="rail r-p5"/><text x="32" y="228" class="nom">Rail VCC</text><text x="32" y="241" class="sub">anneau et témoins</text><line x1="260" y1="230" x2="370" y2="230" class="wire w-p5"/><rect x="20" y="253" width="240" height="34" rx="6" class="rail r-p33"/><text x="32" y="268" class="nom">Rail 3,3 V</text><text x="32" y="281" class="sub">micro</text><line x1="260" y1="270" x2="370" y2="270" class="wire w-p33"/><rect x="20" y="293" width="240" height="34" rx="6" class="rail r-gnd"/><text x="32" y="308" class="nom">Rail GND</text><text x="32" y="321" class="sub">micro, molette, LED</text><line x1="260" y1="310" x2="370" y2="310" class="wire w-gnd"/><rect x="20" y="413" width="240" height="34" rx="6" class="comp"/><text x="32" y="435" class="nom">Anneau 12 LED</text><rect x="144" y="421" width="34" height="18" rx="9" class="chip c-p5"/><text x="161" y="433.5" text-anchor="middle" class="chiptxt">VCC</text><rect x="182" y="421" width="34" height="18" rx="9" class="chip c-gnd"/><text x="199" y="433.5" text-anchor="middle" class="chiptxt">GND</text><text x="252" y="434" text-anchor="end" class="borne">DIN</text><line x1="260" y1="430" x2="370" y2="430" class="wire w-led"/><rect x="20" y="573" width="240" height="34" rx="6" class="comp"/><text x="32" y="595" class="nom">Micro</text><rect x="144" y="581" width="34" height="18" rx="9" class="chip c-p33"/><text x="161" y="593.5" text-anchor="middle" class="chiptxt">3,3 V</text><rect x="182" y="581" width="34" height="18" rx="9" class="chip c-gnd"/><text x="199" y="593.5" text-anchor="middle" class="chiptxt">GND</text><text x="252" y="594" text-anchor="end" class="borne">SIG</text><line x1="260" y1="590" x2="370" y2="590" class="wire w-ana"/><rect x="20" y="653" width="240" height="34" rx="6" class="comp"/><text x="32" y="675" class="nom">Molette</text><rect x="182" y="661" width="34" height="18" rx="9" class="chip c-gnd"/><text x="199" y="673.5" text-anchor="middle" class="chiptxt">GND</text><text x="252" y="674" text-anchor="end" class="borne">S1</text><line x1="260" y1="670" x2="370" y2="670" class="wire w-mol"/><rect x="20" y="693" width="240" height="34" rx="6" class="comp"/><circle cx="38" cy="710" r="6.5" class="sw sw-bleu"/><text x="52" y="715" class="nom">Bouton bleu</text><rect x="218" y="701" width="34" height="18" rx="9" class="chip c-gnd"/><text x="235" y="713.5" text-anchor="middle" class="chiptxt">GND</text><line x1="260" y1="710" x2="370" y2="710" class="wire w-btn"/><rect x="20" y="733" width="240" height="34" rx="6" class="comp"/><circle cx="38" cy="750" r="6.5" class="sw sw-jaune"/><text x="52" y="755" class="nom">Bouton jaune</text><rect x="218" y="741" width="34" height="18" rx="9" class="chip c-gnd"/><text x="235" y="753.5" text-anchor="middle" class="chiptxt">GND</text><line x1="260" y1="750" x2="370" y2="750" class="wire w-btn"/><rect x="660" y="213" width="240" height="34" rx="6" class="rail r-gnd"/><text x="672" y="228" class="nom">Rail GND</text><text x="672" y="241" class="sub">boutons et prises</text><line x1="550" y1="230" x2="660" y2="230" class="wire w-gnd"/><rect x="660" y="293" width="240" height="34" rx="6" class="comp"/><circle cx="678" cy="310" r="6.5" class="sw sw-noir"/><text x="692" y="315" class="nom">Bouton noir</text><rect x="858" y="301" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="313.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="310" x2="660" y2="310" class="wire w-btn"/><rect x="660" y="333" width="240" height="34" rx="6" class="comp"/><text x="672" y="355" class="nom">Prise D</text><rect x="858" y="341" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="353.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="350" x2="660" y2="350" class="wire w-fil"/><rect x="660" y="373" width="240" height="34" rx="6" class="comp"/><text x="672" y="395" class="nom">Prise A</text><rect x="858" y="381" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="393.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="390" x2="660" y2="390" class="wire w-fil"/><rect x="660" y="413" width="240" height="34" rx="6" class="comp"/><text x="672" y="435" class="nom">Prise C</text><rect x="858" y="421" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="433.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="430" x2="660" y2="430" class="wire w-fil"/><rect x="660" y="453" width="240" height="34" rx="6" class="comp"/><text x="672" y="475" class="nom">Prise B</text><rect x="858" y="461" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="473.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="470" x2="660" y2="470" class="wire w-fil"/><rect x="660" y="493" width="240" height="34" rx="6" class="comp"/><text x="672" y="515" class="nom">4 témoins (DIN)</text><rect x="820" y="501" width="34" height="18" rx="9" class="chip c-p5"/><text x="837" y="513.5" text-anchor="middle" class="chiptxt">VCC</text><rect x="858" y="501" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="513.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="510" x2="660" y2="510" class="wire w-led"/><rect x="660" y="533" width="240" height="34" rx="6" class="comp"/><circle cx="678" cy="550" r="6.5" class="sw sw-rouge"/><text x="692" y="555" class="nom">Bouton rouge</text><rect x="858" y="541" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="553.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="550" x2="660" y2="550" class="wire w-btn"/><rect x="660" y="573" width="240" height="34" rx="6" class="comp"/><circle cx="678" cy="590" r="6.5" class="sw sw-vert"/><text x="692" y="595" class="nom">Bouton vert</text><rect x="858" y="581" width="34" height="18" rx="9" class="chip c-gnd"/><text x="875" y="593.5" text-anchor="middle" class="chiptxt">GND</text><line x1="550" y1="590" x2="660" y2="590" class="wire w-btn"/><rect x="660" y="653" width="240" height="34" rx="6" class="comp"/><text x="672" y="675" class="nom">Molette, patte B</text><line x1="550" y1="670" x2="660" y2="670" class="wire w-mol"/><rect x="660" y="693" width="240" height="34" rx="6" class="comp"/><text x="672" y="715" class="nom">Molette, patte A</text><line x1="550" y1="710" x2="660" y2="710" class="wire w-mol"/><rect x="370" y="65" width="180" height="810" rx="10" class="carte"/><text x="460.0" y="470" text-anchor="middle" class="modtxt" transform="rotate(-90 460.0 470)">FIREBEETLE 2 ESP32-E</text><rect x="438.0" y="51" width="44" height="26" rx="3" class="usb"/><text x="460.0" y="44" text-anchor="middle" class="sub">USB-C</text><text x="460.0" y="892" text-anchor="middle" class="sub">côté antenne</text><circle cx="370" cy="230" r="6" class="dot f-p5"/><text x="382" y="234.5" class="pin">VCC</text><circle cx="370" cy="270" r="6" class="dot f-p33"/><text x="382" y="274.5" class="pin">3V3</text><circle cx="370" cy="310" r="6" class="dot f-gnd"/><text x="382" y="314.5" class="pin">GND</text><circle cx="370" cy="350" r="4" class="dot off"/><text x="382" y="354.5" class="pin off">SCL</text><circle cx="370" cy="390" r="4" class="dot off"/><text x="382" y="394.5" class="pin off">SDA</text><circle cx="370" cy="430" r="6" class="dot f-led"/><text x="382" y="434.5" class="pin">15/A4</text><circle cx="370" cy="470" r="4" class="dot off"/><text x="382" y="474.5" class="pin off">35/A3</text><circle cx="370" cy="510" r="4" class="dot off"/><text x="382" y="514.5" class="pin off">34/A2</text><circle cx="370" cy="550" r="4" class="dot off"/><text x="382" y="554.5" class="pin off">39/A1</text><circle cx="370" cy="590" r="6" class="dot f-ana"/><text x="382" y="594.5" class="pin">36/A0</text><circle cx="370" cy="630" r="4" class="dot off"/><text x="382" y="634.5" class="pin off">12/D13</text><circle cx="370" cy="670" r="6" class="dot f-mol"/><text x="382" y="674.5" class="pin">4/D12</text><circle cx="370" cy="710" r="6" class="dot f-btn"/><text x="382" y="714.5" class="pin">16/D11</text><circle cx="370" cy="750" r="6" class="dot f-btn"/><text x="382" y="754.5" class="pin">17/D10</text><circle cx="550" cy="110" r="4" class="dot off"/><text x="538" y="114.5" text-anchor="end" class="pin off">RST</text><circle cx="550" cy="150" r="4" class="dot off"/><text x="538" y="154.5" text-anchor="end" class="pin off">3V3</text><circle cx="550" cy="190" r="4" class="dot off"/><text x="538" y="194.5" text-anchor="end" class="pin off">NC</text><circle cx="550" cy="230" r="6" class="dot f-gnd"/><text x="538" y="234.5" text-anchor="end" class="pin">GND</text><circle cx="550" cy="270" r="4" class="dot off"/><text x="538" y="274.5" text-anchor="end" class="pin off">EN</text><circle cx="550" cy="310" r="6" class="dot f-btn"/><text x="538" y="314.5" text-anchor="end" class="pin">18/SCK</text><circle cx="550" cy="350" r="6" class="dot f-fil"/><text x="538" y="354.5" text-anchor="end" class="pin">23/MOSI</text><circle cx="550" cy="390" r="6" class="dot f-fil"/><text x="538" y="394.5" text-anchor="end" class="pin">19/MISO</text><circle cx="550" cy="430" r="6" class="dot f-fil"/><text x="538" y="434.5" text-anchor="end" class="pin">22/SCL</text><circle cx="550" cy="470" r="6" class="dot f-fil"/><text x="538" y="474.5" text-anchor="end" class="pin">21/SDA</text><circle cx="550" cy="510" r="6" class="dot f-led"/><text x="538" y="514.5" text-anchor="end" class="pin">2/D9</text><circle cx="550" cy="550" r="6" class="dot f-btn"/><text x="538" y="554.5" text-anchor="end" class="pin">13/D7</text><circle cx="550" cy="590" r="6" class="dot f-btn"/><text x="538" y="594.5" text-anchor="end" class="pin">14/D6</text><circle cx="550" cy="630" r="4" class="dot off"/><text x="538" y="634.5" text-anchor="end" class="pin off">0/D5</text><circle cx="550" cy="670" r="6" class="dot f-mol"/><text x="538" y="674.5" text-anchor="end" class="pin">26/D3</text><circle cx="550" cy="710" r="6" class="dot f-mol"/><text x="538" y="714.5" text-anchor="end" class="pin">25/D2</text><circle cx="550" cy="750" r="4" class="dot off"/><text x="538" y="754.5" text-anchor="end" class="pin off">1/TXD</text><circle cx="550" cy="790" r="4" class="dot off"/><text x="538" y="794.5" text-anchor="end" class="pin off">3/RXD</text></svg></div>
+  <ul class="legende">
+    <li><i style="background:var(--w-ana)"></i>entrées analogiques</li>
+    <li><i style="background:var(--w-led)"></i>données des LED</li>
+    <li><i style="background:var(--w-mol)"></i>molette</li>
+    <li><i style="background:var(--w-btn)"></i>boutons</li>
+    <li><i style="background:var(--w-fil)"></i>prises des fils</li>
+    <li><i style="background:var(--w-p33)"></i>3,3 V</li>
+    <li><i style="background:var(--w-p5)"></i>VCC</li>
+    <li><i style="background:var(--w-gnd)"></i>GND</li>
+  </ul>
+  <figcaption>Chaque trait est un fil de signal vers la broche indiquée. Les pastilles 3,3 V, VCC et GND sur un composant indiquent sur quels rails brancher son alimentation. La carte est dessinée vue de dessous, USB-C en haut, côté où les étiquettes sont imprimées : en cas de doute, fiez-vous à l'étiquette, pas à la position.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Les LED se chaînent</h2>
+<figure>
+  <div class="defile"><svg viewBox="0 0 920 180" role="img" aria-label="L'anneau a sa propre broche ; les quatre témoins sont chaînés l'un derrière l'autre sur une seconde broche"><defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="f-led"/></marker></defs><rect x="20" y="26" width="110" height="48" rx="6" class="carte"/><text x="75.0" y="55" text-anchor="middle" class="nom">Broche 15</text><line x1="130" y1="50" x2="247" y2="50" class="wire w-led" marker-end="url(#fl)"/><text x="190.0" y="41" text-anchor="middle" class="borne">vers DIN</text><rect x="250" y="26" width="170" height="48" rx="6" class="comp"/><text x="335.0" y="48" text-anchor="middle" class="nom">Anneau 12 LED</text><text x="335.0" y="63" text-anchor="middle" class="sub">DOUT reste libre</text><rect x="20" y="116" width="110" height="48" rx="6" class="carte"/><text x="75.0" y="145" text-anchor="middle" class="nom">Broche 2</text><line x1="130" y1="140" x2="247" y2="140" class="wire w-led" marker-end="url(#fl)"/><text x="190.0" y="131" text-anchor="middle" class="borne">vers DIN</text><rect x="250" y="116" width="96" height="48" rx="6" class="comp"/><text x="298.0" y="138" text-anchor="middle" class="nom">Témoin 1</text><text x="298.0" y="153" text-anchor="middle" class="sub">boutons</text><line x1="346" y1="140" x2="423" y2="140" class="wire w-led" marker-end="url(#fl)"/><text x="386.0" y="131" text-anchor="middle" class="borne">DOUT→DIN</text><rect x="426" y="116" width="96" height="48" rx="6" class="comp"/><text x="474.0" y="138" text-anchor="middle" class="nom">Témoin 2</text><text x="474.0" y="153" text-anchor="middle" class="sub">fils</text><line x1="522" y1="140" x2="599" y2="140" class="wire w-led" marker-end="url(#fl)"/><text x="562.0" y="131" text-anchor="middle" class="borne">DOUT→DIN</text><rect x="602" y="116" width="96" height="48" rx="6" class="comp"/><text x="650.0" y="138" text-anchor="middle" class="nom">Témoin 3</text><text x="650.0" y="153" text-anchor="middle" class="sub">coffre</text><line x1="698" y1="140" x2="775" y2="140" class="wire w-led" marker-end="url(#fl)"/><text x="738.0" y="131" text-anchor="middle" class="borne">DOUT→DIN</text><rect x="778" y="116" width="96" height="48" rx="6" class="comp"/><text x="826.0" y="138" text-anchor="middle" class="nom">Témoin 4</text><text x="826.0" y="153" text-anchor="middle" class="sub">en réserve</text></svg></div>
+  <figcaption>L'anneau a sa propre broche. Les quatre témoins se suivent sur une seconde broche : la sortie DOUT de l'un entre dans le DIN du suivant, et l'ordre dans la chaîne fixe le numéro du témoin. Toutes les LED reçoivent 5 V et GND.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Branchement par branchement</h2>
+<div class="suivi">
+  <output id="compteur" aria-live="polite"></output>
+  <button type="button" id="raz">Tout décocher</button>
+</div>
+<div class="groupes" id="groupes"></div>
+</section>
+
+<section>
+<h2>À savoir avant de souder</h2>
+<ol class="pieges">
+  <li>Un bouton ou une prise se branche entre sa broche et GND, sans résistance : la carte fournit la résistance de tirage.</li>
+  <li>La molette est un encodeur nu : côté 3 pattes, le milieu va au GND et les deux extérieures aux broches 25 et 26 ; côté 2 pattes, une patte va à la broche 4 et l'autre au GND. Les deux grosses languettes métalliques sur les flancs servent seulement à la fixation.</li>
+  <li>Les broches 34, 35 et 36 ne savent que lire. N'y déplacez pas un bouton ou une prise : ils n'y fonctionneraient pas.</li>
+  <li>Le micro doit rester sur une des broches 34, 35, 36 ou 39. Les autres entrées analogiques ne marchent plus dès que la radio est allumée.</li>
+  <li>Les broches SCL et SDA du côté de VCC sont les mêmes que 22 et 21 de l'autre côté : n'y branchez rien d'autre que les prises C et B.</li>
+  <li>Laissez libres les broches 0 et 12 (elles servent au démarrage), ainsi que TXD et RXD (port série). La petite LED de la carte clignote avec les témoins : elle partage la broche 2.</li>
+  <li>Toutes les masses se rejoignent : composants, carte et batterie partagent le même GND.</li>
+  <li>Testez au fur et à mesure avec le mode test de câblage du croquis (<code>MODE_TEST_CABLAGE 1</code>) : chaque élément actionné s'affiche dans le moniteur série.</li>
+</ol>
+</section>
+</main>
+<script>
+(function () {
+  var GROUPES = [["Micro (Grove Sound Sensor)", [["SIG (fil jaune)", "broche 36/A0"], ["VCC (fil rouge)", "3V3 de la carte, pas VCC"], ["GND (fil noir)", "GND"], ["NC (fil blanc)", "ne pas brancher"]]], ["Molette (encodeur nu, 5 pattes)", [["Côté 3 pattes, patte extérieure (A)", "broche 25/D2"], ["Côté 3 pattes, autre extérieure (B)", "broche 26/D3"], ["Côté 3 pattes, patte du milieu (C)", "GND"], ["Côté 2 pattes, une patte (S1)", "broche 4/D12"], ["Côté 2 pattes, l'autre patte (S2)", "GND"]]], ["Anneau 12 LED", [["DIN", "broche 15/A4"], ["5V", "VCC"], ["GND", "GND"]]], ["4 témoins RGB", [["DIN du témoin 1", "broche 2/D9"], ["DOUT de chaque témoin", "DIN du suivant"], ["5V de chaque témoin", "VCC"], ["GND de chaque témoin", "GND"]]], ["Boutons poussoirs", [["Rouge, une patte", "broche 13/D7"], ["Vert, une patte", "broche 14/D6"], ["Bleu, une patte", "broche 16/D11"], ["Jaune, une patte", "broche 17/D10"], ["Noir, une patte", "broche 18/SCK"], ["L'autre patte des 5 boutons", "GND"]]], ["Prises des 4 fils", [["Prise A, un côté", "broche 19/MISO"], ["Prise B, un côté", "broche 21/SDA"], ["Prise C, un côté", "broche 22/SCL"], ["Prise D, un côté", "broche 23/MOSI"], ["L'autre côté des 4 prises", "GND"]]]];
+  var CLE = 'sangfroid-cablage-v1';
+  var etat = {};
+  try { etat = JSON.parse(localStorage.getItem(CLE) || '{}') || {}; } catch (e) { etat = {}; }
+  var zone = document.getElementById('groupes'), compteur = document.getElementById('compteur'), total = 0;
+  function sauver() { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) {} }
+  function maj() {
+    var faits = zone.querySelectorAll('input:checked').length;
+    compteur.textContent = faits + ' / ' + total + ' branchements faits';
+  }
+  GROUPES.forEach(function (g, gi) {
+    var div = document.createElement('div'); div.className = 'groupe';
+    var h = document.createElement('h3'); h.textContent = g[0]; div.appendChild(h);
+    g[1].forEach(function (l, li) {
+      var id = 'c-' + gi + '-' + li; total++;
+      var lab = document.createElement('label'); lab.htmlFor = id;
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.checked = !!etat[id];
+      cb.addEventListener('change', function () { etat[id] = cb.checked; sauver(); maj(); });
+      var sp = document.createElement('span'); sp.textContent = l[0];
+      var v = document.createElement('span'); v.className = 'vers'; v.textContent = '→ ' + l[1]; sp.appendChild(v);
+      lab.appendChild(cb); lab.appendChild(sp); div.appendChild(lab);
+    });
+    zone.appendChild(div);
+  });
+  document.getElementById('raz').addEventListener('click', function () {
+    etat = {}; sauver();
+    zone.querySelectorAll('input').forEach(function (c) { c.checked = false; });
+    maj();
+  });
+  maj();
+})();
+</script>
+</body>
+</html>
