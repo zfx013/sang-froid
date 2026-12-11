@@ -52,6 +52,7 @@ struct {
   lv_obj_t *zone, *voile, *voileTitre, *voileTexte, *voileBarre, *abandon;
   lv_obj_t *valeurDuree, *champ[2], *clavier;
   lv_obj_t *panne, *panneTitre, *panneTexte, *panneBarre, *bande[6];
+  lv_obj_t *alertePanneau, *alerteTitre, *alerteTexte, *alerteBarre;
   lv_obj_t *pirate, *pirateBarre, *verrou[5], *trans, *transTexte, *avatar, *direct, *raccrocher, *raccrocherTexte;
 } ui;
 
@@ -213,9 +214,9 @@ void enTete(lv_obj_t* scr, const char* titre, Ecran retour = E_ACCUEIL) {
 void schemaBarrette(lv_obj_t* parent, int x, int y) {
   const uint8_t demo[4] = {VIOLET, VERT, JAUNE, BLEU};
   const char* const marque[4] = {"1", "2", "3", "S"};
-  const char* const legende[4] = {"Boutons", "Fils", "Coffre", "Série"};
+  const char* const legende[4] = {"Boutons", "Fils", "Coffre", "Spécial"};
   const int pas = 72;
-  texteA(parent, x + 6, y, P16, DISCRET, "TÉMOINS DES MODULES");
+  texteA(parent, x + 6, y, P16, DISCRET, "VOYANTS DE LA BOMBE");
   lv_obj_t* support = boite(parent, x, y + 26, 8 * pas + 10, 70, 0x05070A, 14);
   bordure(support, TRAIT, 2);
   for (uint8_t i = 0; i < 8; i++) {
@@ -416,6 +417,16 @@ void majBriefing() {
   if (bombe.liaison && etatBriefing != 1) lv_obj_remove_state(ui.boutonArmer, LV_STATE_DISABLED);
   else lv_obj_add_state(ui.boutonArmer, LV_STATE_DISABLED);
 }
+// Échange les deux joueurs : pour rejouer en inversant les rôles sans retaper les noms.
+static void surEchangerRoles(lv_event_t*) {
+  if (etatBriefing == 1) return;  // armement en cours
+  char tampon[LONGUEUR_NOM + 1];
+  strlcpy(tampon, nomDemineur, sizeof(tampon));
+  strlcpy(nomDemineur, nomExpert, sizeof(nomDemineur));
+  strlcpy(nomExpert, tampon, sizeof(nomExpert));
+  sauverReglages();
+  ecranDemande = E_BRIEFING;
+}
 void construireBriefing() {
   lv_obj_t* scr = nouvelEcran();
   char titre[32];
@@ -427,7 +438,8 @@ void construireBriefing() {
   carteRole(scr, 408, FROID, nomExpert[0] ? nomExpert : "EXPERT", "Tu lis le manuel sur cet écran.\nTu ne regardes pas la bombe.",
             modes[modeChoisi].guide ? "Demande les couleurs des voyants, touche-les sur l'écran, puis dicte au démineur ce qu'il doit faire."
                                     : "Demande les couleurs des voyants, cherche la bonne ligne dans les tables, puis dicte les gestes au démineur.");
-  ui.boutonArmer = bouton(scr, 150, 368, 500, 92, nullptr, P36G, CHAUD, 0xFFFFFF, surArmer);
+  ui.boutonArmer = bouton(scr, 16, 368, 540, 92, nullptr, P36G, CHAUD, 0xFFFFFF, surArmer);
+  bouton(scr, 572, 368, 212, 92, LV_SYMBOL_REFRESH "  ÉCHANGER\nLES RÔLES", P20G, PANNEAU2, ENCRE, surEchangerRoles);
   ui.texteArmer = texte(ui.boutonArmer, P26G, 0xFFFFFF, "");
   lv_obj_center(ui.texteArmer);
   majBriefing();
@@ -454,7 +466,7 @@ void pageBombe(lv_obj_t* z) {
   texteA(z, 16, 12, P26G, ENCRE, "Lire la bombe");
   schemaBarrette(z, 22, 52);
   lv_obj_t* p = boite(z, 16, 196, 598, 92, PANNEAU);
-  texteA(p, 16, 12, P16, DISCRET, "VOYANT DE SÉRIE");
+  texteA(p, 16, 12, P16, DISCRET, "VOYANT SPÉCIAL (le 4e)");
   texteA(p, 16, 46, P20G, ENCRE, "CHAUD");
   const uint8_t chaud[3] = {ROUGE, JAUNE, VIOLET}, froid[3] = {VERT, BLEU, BLANC};
   for (uint8_t i = 0; i < 3; i++) pastille(p, 100 + i * 62, 42, 56, 34, chaud[i], P16, " ");
@@ -467,7 +479,7 @@ void pageBombe(lv_obj_t* z) {
 
 void pageBoutons(lv_obj_t* z, bool guide) {
   if (!guide) {
-    texteA(z, 16, 10, P20G, ENCRE, "TÉMOIN 1  " LV_SYMBOL_RIGHT "  appuie sur les boutons de gauche à droite");
+    texteA(z, 16, 10, P20G, ENCRE, "VOYANT 1  " LV_SYMBOL_RIGHT "  appuie sur les boutons de gauche à droite");
     for (uint8_t c = 0; c < NB_COULEURS; c++) {
       int y = 44 + c * 49;
       pastille(z, 16, y, 108, 42, c, P16);
@@ -475,11 +487,11 @@ void pageBoutons(lv_obj_t* z, bool guide) {
       for (uint8_t i = 0; i < LONGUEUR_BOUTONS; i++) pastille(z, 160 + i * 115, y, 106, 42, REGLE_BOUTONS[c][i], P16);
     }
     lv_obj_t* n = boite(z, 16, 342, 598, 44, 0x2A2206, 10);
-    lv_obj_center(texte(n, P16, OR, "Voyant de série FROID (vert, bleu, blanc) : lis de DROITE à GAUCHE"));
+    lv_obj_center(texte(n, P16, OR, "Voyant spécial FROID (vert, bleu, blanc) : lis de DROITE à GAUCHE"));
     return;
   }
-  choixCouleur(z, 10, "Couleur du TÉMOIN 1 ?", 0, selTemoin[M_BOUTONS]);
-  choixCouleur(z, 102, "Couleur du VOYANT DE SÉRIE (le 4e) ?", 1, selSerie);
+  choixCouleur(z, 10, "Couleur du VOYANT 1 ?", 0, selTemoin[M_BOUTONS]);
+  choixCouleur(z, 102, "Couleur du VOYANT SPÉCIAL (le 4e) ?", 1, selSerie);
   lv_obj_t* r = boite(z, 16, 198, 598, 186, PANNEAU);
   if (selTemoin[M_BOUTONS] == 255 || selSerie == 255) {
     lv_obj_center(texte(r, P20, DISCRET, "Demande ces deux couleurs au démineur."));
@@ -497,7 +509,7 @@ void pageBoutons(lv_obj_t* z, bool guide) {
 
 void pageFils(lv_obj_t* z, bool guide) {
   if (!guide) {
-    texteA(z, 16, 8, P16, ENCRE, "TÉMOIN 2 + fils AU DÉPART  " LV_SYMBOL_RIGHT "  la prise de chaque fil, puis NOIR");
+    texteA(z, 16, 8, P16, ENCRE, "VOYANT 2 + fils AU DÉPART  " LV_SYMBOL_RIGHT "  la prise de chaque fil, puis NOIR");
     for (uint8_t d = 0; d < NB_DEPARTS; d++) {
       int x = 138 + d * 164;
       lv_obj_t* col = boite(z, x - 8, 34, 158, 322, PANNEAU, 10);
@@ -511,7 +523,7 @@ void pageFils(lv_obj_t* z, bool guide) {
     texteA(z, 16, 364, P16, DISCRET, LV_SYMBOL_CLOSE " = débranché.  Au départ, fils sur leur couleur : 4 / 1 à 3 / aucun.");
     return;
   }
-  choixCouleur(z, 8, "Couleur du TÉMOIN 2 ?", 0, selTemoin[M_FILS]);
+  choixCouleur(z, 8, "Couleur du VOYANT 2 ?", 0, selTemoin[M_FILS]);
   texteA(z, 16, 98, P20G, ENCRE, "À l'armement, les fils étaient…");
   for (uint8_t d = 0; d < NB_DEPARTS; d++) {
     lv_obj_t* b = bouton(z, 16 + d * 204, 126, 190, 62, nullptr, P16, PANNEAU2, ENCRE, surChoix, 2 * 16 + d);
@@ -564,7 +576,7 @@ void cadran(lv_obj_t* parent, int x, int y, const uint8_t heures[LONGUEUR_COFFRE
 void pageCoffre(lv_obj_t* z, bool guide) {
   char tampon[96];
   if (!guide) {
-    texteA(z, 16, 10, P20G, ENCRE, "TÉMOIN 3  " LV_SYMBOL_RIGHT "  3 heures, appui sur la molette à chacune");
+    texteA(z, 16, 10, P20G, ENCRE, "VOYANT 3  " LV_SYMBOL_RIGHT "  3 heures, appui sur la molette à chacune");
     for (uint8_t c = 0; c < NB_COULEURS; c++) {
       int y = 44 + c * 49;
       pastille(z, 16, y, 108, 42, c, P16);
@@ -580,7 +592,7 @@ void pageCoffre(lv_obj_t* z, bool guide) {
     lv_obj_center(texte(n, P16, OR, tampon));
     return;
   }
-  choixCouleur(z, 8, "Couleur du TÉMOIN 3 ?", 0, selTemoin[M_COFFRE]);
+  choixCouleur(z, 8, "Couleur du VOYANT 3 ?", 0, selTemoin[M_COFFRE]);
   lv_obj_t* r = boite(z, 16, 100, 598, 284, PANNEAU);
   if (selTemoin[M_COFFRE] == 255) {
     lv_obj_center(texte(r, P20, DISCRET, "Demande cette couleur au démineur."));
@@ -664,6 +676,7 @@ void majJeu(uint32_t t) {
   if (bombe.alerte) {
     lv_obj_remove_flag(ui.alerte, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(ui.alerte, lv_color_hex(clign ? OR : 0x7A5A00), 0);
+    lv_obj_move_foreground(ui.alerte);
   } else {
     lv_obj_add_flag(ui.alerte, LV_OBJ_FLAG_HIDDEN);
   }
@@ -1111,6 +1124,53 @@ void majPanne(uint32_t t) {
   }
 }
 
+// --- Alerte de la bombe : affichée en grand sur la tablette, pour que les deux joueurs la voient ---
+// Manuel guidé : un panneau à la couleur de l'alerte dit quoi faire. Sinon : on ouvre la page ALERTES.
+void majAlerte(uint32_t t) {
+  static const uint32_t TEINTE[NB_ALERTES] = {0xDC2626, 0x2563EB, 0xFACC15, 0x9333EA};
+  static const char* const TITRE[NB_ALERTES] = {"ALERTE ROUGE", "ALERTE BLEUE", "ALERTE JAUNE", "ALERTE VIOLETTE"};
+  static const char* const QUOI[NB_ALERTES] = {
+    "Le démineur doit appuyer sur le bouton NOIR. Vite !",
+    "Le démineur doit APPUYER SUR LA MOLETTE. Vite !",
+    "FAITES DU BRUIT ! Criez ou tapez dans vos mains tout près de la bombe.",
+    "NE TOUCHEZ À RIEN ! Ni bouton, ni molette, ni fil, jusqu'à la fin de l'alerte."};
+  static uint8_t vue = 0;
+  static uint32_t debut = 0;
+  if (!ui.alertePanneau) return;
+  uint8_t a = bombe.etat == EN_JEU && bombe.alerte <= NB_ALERTES ? bombe.alerte : 0;
+  if (a != vue) {
+    vue = a;
+    if (a) {
+      debut = t;
+      seTaire();  // l'alerte passe avant le baratin du méchant
+      allume = true;
+      Serial.printf("%s\n", TITRE[a - 1]);
+      if (!modes[modeChoisi].guide && pageJeu != PG_ALERTES) {
+        pageJeu = PG_ALERTES;
+        pageARefaire = true;
+      }
+    }
+  }
+  bool montrer = a && modes[modeChoisi].guide;
+  if (!montrer) {
+    if (!lv_obj_has_flag(ui.alertePanneau, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(ui.alertePanneau, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  dernierToucher = t;
+  if (lv_obj_has_flag(ui.alertePanneau, LV_OBJ_FLAG_HIDDEN)) {
+    uint32_t encre = a == 3 ? 0x0A0E14 : 0xFFFFFF;  // texte sombre sur le jaune
+    lv_obj_set_style_bg_color(ui.alertePanneau, lv_color_hex(TEINTE[a - 1]), 0);
+    lv_label_set_text(ui.alerteTitre, TITRE[a - 1]);
+    lv_label_set_text(ui.alerteTexte, QUOI[a - 1]);
+    lv_obj_set_style_text_color(ui.alerteTitre, lv_color_hex(encre), 0);
+    lv_obj_set_style_text_color(ui.alerteTexte, lv_color_hex(encre), 0);
+    lv_obj_remove_flag(ui.alertePanneau, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(ui.alertePanneau);
+  }
+  uint32_t duree = DUREE_ALERTE_NIVEAU_MS[niveauMission()], ecoule = t - debut;
+  lv_bar_set_value(ui.alerteBarre, ecoule >= duree ? 0 : 100 - ecoule * 100 / duree, LV_ANIM_OFF);
+}
+
 void construireJeu() {
   const Mode& m = modes[modeChoisi];
   lv_obj_t* scr = nouvelEcran(FOND, FOND);
@@ -1236,6 +1296,21 @@ void construireJeu() {
   ui.raccrocherTexte = texte(ui.raccrocher, P20G, 0xFFFFFF, "📞  RACCROCHER");
   lv_obj_center(ui.raccrocherTexte);
   creerNotifs(scr);
+  ui.alertePanneau = boite(scr, 170, 87, 630, 393, 0xDC2626, 0);
+  lv_obj_add_flag(ui.alertePanneau, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(ui.alertePanneau, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_align(texte(ui.alertePanneau, P26G, 0xFFFFFF, LV_SYMBOL_WARNING "  LA BOMBE SONNE  " LV_SYMBOL_WARNING), LV_ALIGN_TOP_MID, 0, 22);
+  ui.alerteTitre = texte(ui.alertePanneau, &police_64g, 0xFFFFFF, "ALERTE");
+  lv_obj_align(ui.alerteTitre, LV_ALIGN_TOP_MID, 0, 70);
+  ui.alerteTexte = paragraphe(ui.alertePanneau, 35, 170, 560, P26G, 0xFFFFFF, "");
+  lv_obj_set_style_text_align(ui.alerteTexte, LV_TEXT_ALIGN_CENTER, 0);
+  ui.alerteBarre = lv_bar_create(ui.alertePanneau);
+  lv_obj_set_size(ui.alerteBarre, 560, 22);
+  lv_obj_set_pos(ui.alerteBarre, 35, 340);
+  lv_obj_set_style_bg_color(ui.alerteBarre, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(ui.alerteBarre, LV_OPA_40, 0);
+  lv_obj_set_style_bg_color(ui.alerteBarre, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR);
+  lv_bar_set_value(ui.alerteBarre, 100, LV_ANIM_OFF);
   construirePage();
   majJeu(millis());
   lv_screen_load_anim(scr, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true);
@@ -1302,8 +1377,8 @@ void construireTuto() {
   if (pageTuto == 1) {  // maquette 3D : où se trouve chaque élément de la bombe
     creerBombe3d(scr, 16, 80);
     lv_obj_align(texte(scr, P16, DISCRET, LV_SYMBOL_REFRESH "  Fais glisser ton doigt pour la tourner"), LV_ALIGN_TOP_LEFT, 70, 362);
-    const char* const nom[5] = {"ANNEAU", "BARRETTE", "BOUTONS", "MOLETTE", "FILS"};
-    const char* const role[5] = {"minuteur et aiguille du coffre", "témoins, série, erreurs", "4 de couleur + le NOIR", "au centre de l'anneau", "4 départs, 4 arrivées"};
+    const char* const nom[5] = {"ANNEAU", "VOYANTS", "BOUTONS", "MOLETTE", "FILS"};
+    const char* const role[5] = {"minuteur et aiguille du coffre", "1, 2, 3, spécial, erreurs", "4 de couleur + le NOIR", "à droite de l'anneau", "sous la trappe rouge"};
     const uint32_t teinte[5] = {TEINTE[VERT], TEINTE[VIOLET], TEINTE[BLEU], 0xC8D2DE, TEINTE[JAUNE]};
     for (uint8_t i = 0; i < 5; i++) {
       lv_obj_t* l = boite(scr, 432, 84 + i * 57, 352, 50, PANNEAU, 10);
@@ -1320,14 +1395,14 @@ void construireTuto() {
     case 1:
       schemaBarrette(scr, 107, 92);
       paragraphe(scr, 60, 244, 680, P16, ENCRE,
-                 "Les 3 premiers voyants sont les TÉMOINS : un par module. Leur couleur change à chaque partie et dit quelle ligne du manuel lire. "
-                 "Un témoin s'éteint quand son module est désamorcé.\n"
+                 "Les VOYANTS 1, 2 et 3 : un par module. Leur couleur change à chaque partie et dit quelle ligne du manuel lire. "
+                 "Un voyant s'éteint quand son module est désamorcé. Le 4e est le VOYANT SPÉCIAL : sa couleur peut inverser une consigne.\n"
                  "L'anneau lumineux est le minuteur : ses voyants s'éteignent un à un. Son point blanc sert au coffre.");
       break;
     case 2:
-      carteTuto(scr, 16, 250, TEINTE[BLEU], "BOUTONS", "Appuyer sur les 4 boutons de couleur dans le bon ordre.\n\nL'ordre dépend du témoin 1 et du voyant de série.");
-      carteTuto(scr, 275, 250, OR, "FILS", "Rebrancher les 4 fils comme le manuel l'indique, puis valider avec le bouton NOIR.\n\nLa réponse dépend du témoin 2 et de la position des fils au départ.");
-      carteTuto(scr, 534, 250, TEINTE[VIOLET], "COFFRE", "Avec la molette, amener le point blanc sur 3 heures de suite, en appuyant sur la molette à chaque fois.\n\nLes heures dépendent du témoin 3.");
+      carteTuto(scr, 16, 250, TEINTE[BLEU], "BOUTONS", "Appuyer sur les 4 boutons de couleur dans le bon ordre.\n\nL'ordre dépend du voyant 1 et du voyant spécial.");
+      carteTuto(scr, 275, 250, OR, "FILS", "Rebrancher les 4 fils comme le manuel l'indique, puis valider avec le bouton NOIR.\n\nLa réponse dépend du voyant 2 et de la position des fils au départ.");
+      carteTuto(scr, 534, 250, TEINTE[VIOLET], "COFFRE", "Avec la molette, amener le point blanc sur 3 heures de suite, en appuyant sur la molette à chaque fois.\n\nLes heures dépendent du voyant 3.");
       break;
     case 3:
       paragraphe(scr, 40, 92, 720, P16, ENCRE, "De temps en temps, l'anneau clignote et la bombe sonne. Le démineur dit la couleur, l'expert répond aussitôt :");
@@ -1574,6 +1649,7 @@ void rafraichirInterface(uint32_t t) {
       construirePage();
     }
     majJeu(t);
+    majAlerte(t);
     majPanne(t);
   }
   if (ecran == E_BRIEFING) {

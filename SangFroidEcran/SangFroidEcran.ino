@@ -163,7 +163,7 @@ void envoyerCommande(uint8_t quoi, uint16_t valeur) {
   commande.idBombe = ID_BOMBE;
   commande.commande = quoi;
   commande.modules = m.modules;
-  commande.options = (m.alertes ? OPT_ALERTES : 0) | (sonBombe ? OPT_SON : 0);
+  commande.options = (m.alertes ? OPT_ALERTES : 0) | (sonBombe ? OPT_SON : 0) | (niveauMission() == 0 ? OPT_FACILE : niveauMission() == 1 ? OPT_MOYEN : 0);
   commande.dureeS = quoi == CMD_ARMER ? m.dureeS : valeur;
   commande.jeton = esp_random() | 1;
   commandeActive = true;

@@ -23,6 +23,7 @@ struct __attribute__((packed)) PaquetEtat {
   uint16_t dureeS;      // durée de la partie
   uint32_t sommeRegles; // empreinte de regles.h côté bombe
   uint32_t jeton;       // jeton de la dernière commande exécutée (accusé de réception)
+  // alerte : 0 = aucune, sinon 1 + rang de l'alerte dans COULEUR_ALERTE
   uint8_t defi;         // défi en cours sur la bombe (enum Defi), 0 = aucun
   uint8_t defisGagnes, defisPerdus;  // compteurs depuis l'armement
 };
@@ -35,7 +36,8 @@ enum Commande : uint8_t { CMD_ARMER = 1, CMD_ARRETER = 2, CMD_PENALITE = 3, CMD_
 //   REFLEXE : appuyer sur NOIR quand la lumière qui tourne passe à 12 h
 enum Defi : uint8_t { PAS_DE_DEFI, DEFI_SURCHAUFFE, DEFI_SIMON, DEFI_REFLEXE, NB_DEFIS };
 static const uint8_t PENALITE_DEFI_S = 15;  // temps perdu si le défi est raté
-enum OptionPartie : uint8_t { OPT_ALERTES = 1, OPT_SON = 2 };
+// OPT_FACILE / OPT_MOYEN : niveau de difficulté (aucun des deux = difficile), voir Jeu::regler().
+enum OptionPartie : uint8_t { OPT_ALERTES = 1, OPT_SON = 2, OPT_FACILE = 4, OPT_MOYEN = 8 };
 
 struct __attribute__((packed)) PaquetCommande {
   uint32_t magie;

@@ -53,7 +53,7 @@ B.BOUTONS_CENTRE, B.BOUTONS_ECART, B.BOUTON_NOIR = (36.0, 66.0), 14.0, (70.0, 66
 B.ANNEAU = (112.0, 66.5)
 B.ANNEAU_TRAIT_CARDINAL = 3.0
 B.ENCODEUR = (176.0, 68.0)
-B.BARRETTE = (185.0, 20.0)
+B.BARRETTE = (183.0, 20.0)
 B.BUZZER = (72.0, 48.0)
 B.MICRO = (201.0, 76.0)
 B.MICRO_ETIQUETTE = "CHUT !"
@@ -344,7 +344,10 @@ def construire_peigne():
         y = YC + k * PAS
         pg = pg.cut(cylx(y, ZA, rg, x0 - 1, x0 + PEIGNE_EP + 1))
         pg = pg.cut(bloc(x0 - 1, y - rg, 0, PEIGNE_EP + 2, 2 * rg, ZA))
-    return pg
+    # largeur limitée à l'ouverture du haut de la cuve (les bâtons se referment au-dessus de leur axe),
+    # sinon le peigne ne peut pas descendre
+    demi = PAS + math.sqrt((R - EP - 0.4) ** 2 - (ZR - ZA) ** 2) - 0.4
+    return pg.intersect(bloc(x0 - 1, YC - demi, 0, PEIGNE_EP + 2, 2 * demi, ZR + 1))
 
 
 SANGLE_LARG, SANGLE_EP, SANGLE_JEU = 16.0, 2.2, 0.25

@@ -19,12 +19,14 @@ struct Mode {
 };
 enum : uint8_t { MODE_RECRUE, MODE_AGENT, MODE_EXPERT, MODE_PERSO, NB_MODES };
 Mode modes[NB_MODES] = {
-  {"RECRUE", 0x34D399, 360, 7, false, false, true, false, 1},
-  {"AGENT", 0x38BDF8, 300, 7, true, false, false, false, 2},
-  {"EXPERT", 0xFF4D3D, 240, 7, true, true, false, true, 3},
+  {"RECRUE", 0x34D399, 480, 7, true, false, true, false, 1},
+  {"AGENT", 0x38BDF8, 360, 7, true, false, false, false, 2},
+  {"EXPERT", 0xFF4D3D, 300, 7, true, true, false, true, 3},
   {"PERSO", 0xFFC53D, 300, 7, true, false, true, false, 1},  // remplacé par les réglages enregistrés
 };
 uint8_t modeChoisi = MODE_RECRUE;
+// Difficulté envoyée à la bombe : 0 facile (Recrue), 1 moyen (Agent, Perso), 2 difficile (Expert).
+inline uint8_t niveauMission() { return modeChoisi == MODE_RECRUE ? 0 : modeChoisi == MODE_EXPERT ? 2 : 1; }
 bool sonBombe = true;
 
 // --- État de la bombe, reçu par radio ---

@@ -100,6 +100,8 @@ static const uint8_t NB_ALERTES = 4;
 static const uint8_t COULEUR_ALERTE[NB_ALERTES] = {ROUGE, BLEU, JAUNE, VIOLET};
 static const uint8_t ACTION_ALERTE[NB_ALERTES] = {A_BOUTON_NOIR, A_MOLETTE, A_BRUIT, A_RIEN};
 static const uint16_t DUREE_ALERTE_MS = 9000;
+// Durée d'une alerte selon le niveau (0 facile, 1 moyen, 2 difficile).
+static const uint16_t DUREE_ALERTE_NIVEAU_MS[3] = {20000, 14000, 9000};
 static const uint16_t GRACE_ALERTE_MS = 1200;   // au début de l'alerte, les appuis sont ignorés
 static const uint8_t PREMIERE_ALERTE_MIN_S = 25, PREMIERE_ALERTE_MAX_S = 40;
 static const uint8_t ALERTE_MIN_S = 30, ALERTE_MAX_S = 50;  // délai entre deux alertes

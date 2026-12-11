@@ -50,6 +50,9 @@ bool radioPrete = false;
 uint16_t cfgDureeS = DUREE_PARTIE_S;
 uint8_t cfgModules = 0xFF;
 bool cfgAlertes = true, sonActif = true;
+uint8_t cfgNiveau = 2;  // 0 facile, 1 moyen, 2 difficile
+uint8_t dernierBas[NB_PRISES] = {};
+bool debugFils = false;  // mode test des fils (commande série f), bombe en attente  // dernière lecture brute des fils (diagnostic)
 uint32_t dernierJeton = 0;
 uint32_t blackoutJusqua = 0;  // sabotage : tous les voyants éteints jusqu'à cet instant
 volatile bool commandeEnAttente = false;
@@ -102,7 +105,8 @@ bool lirePrises(uint32_t t) {
   if (t - dernier < 5) return false;
   dernier = t;
 
-  uint8_t bas[NB_PRISES] = {};  // bit k = arrivée à 0 pendant que le départ k est tiré à GND
+  uint8_t* bas = dernierBas;
+  memset(dernierBas, 0, sizeof(dernierBas));  // bit k = arrivée à 0 pendant que le départ k est tiré à GND
   for (uint8_t k = 0; k < NB_PRISES; k++) {
     digitalWrite(BROCHE_DEPART[k], LOW);
     pinMode(BROCHE_DEPART[k], OUTPUT_OPEN_DRAIN);
@@ -128,10 +132,21 @@ bool lirePrises(uint32_t t) {
     if (lu != brut[d]) {
       brut[d] = lu;
       stable[d] = 0;
-    } else if (stable[d] < 5 && ++stable[d] == 5 && lu != lienPrise[d]) {
-      lienPrise[d] = lu;
-      prises[d].actif = lu >= 0;
-      change = true;
+    } else {
+      // Tolérance aux faux contacts : un fil est reconnu en 25 ms, mais il n'est déclaré débranché
+      // qu'après 1,2 s d'absence continue. Un contact qui saute brièvement ne change donc rien.
+      const uint8_t seuil = lu >= 0 ? 5 : 240;
+      if (stable[d] < seuil && ++stable[d] == seuil && lu != lienPrise[d]) {
+        lienPrise[d] = lu;
+        prises[d].actif = lu >= 0;
+        change = true;
+        // Le fil vient d'arriver ici : il n'est plus dans la prise qu'il quittait.
+        for (uint8_t autre = 0; autre < NB_PRISES; autre++)
+          if (lu >= 0 && autre != d && lienPrise[autre] == lu) {
+            lienPrise[autre] = -1;
+            prises[autre].actif = false;
+          }
+      }
     }
   }
   return change;
@@ -143,6 +158,30 @@ void cablageActuel(uint8_t arrivee[NB_FILS]) {
   if (filsSimules) return;
   for (uint8_t d = 0; d < NB_PRISES; d++)
     if (lienPrise[d] >= 0) arrivee[lienPrise[d]] = d;
+}
+
+// Diagnostic des fils (commande série c) : ce que chaque prise d'arrivée voit réellement.
+void diagnosticFils() {
+  uint8_t vu[NB_PRISES] = {};
+  bool souci = false;
+  Serial.println(F("--- Diagnostic des fils ---"));
+  for (uint8_t d = 0; d < NB_PRISES; d++) {
+    uint8_t m = dernierBas[d], nb = __builtin_popcount(m);
+    Serial.printf("Prise d'arrivee %s (broche %u) : ", NOM_FIL[d], prises[d].broche);
+    if (m == 0) Serial.println(F("rien de branche"));
+    else if (m == 0x0F) { Serial.println(F("A LA MASSE en permanence (court-circuit avec GND, ou bouton enfonce)")); souci = true; }
+    else if (nb > 1) {
+      Serial.print(F("PLUSIEURS departs a la fois :"));
+      for (uint8_t k = 0; k < NB_PRISES; k++) if (m & (1 << k)) Serial.printf(" %s", NOM_FIL[k]);
+      Serial.println(F("  -> deux fils se touchent"));
+      souci = true;
+    } else {
+      uint8_t k = __builtin_ctz(m);
+      Serial.printf("fil %s\n", NOM_FIL[k]);
+      if (vu[k]++) { Serial.printf("   !! le depart %s arrive sur deux prises : court-circuit entre arrivees\n", NOM_FIL[k]); souci = true; }
+    }
+  }
+  Serial.println(souci ? F("=> PROBLEME DE CABLAGE") : F("=> lecture coherente"));
 }
 
 void imprimerCablage(const uint8_t arrivee[NB_FILS]) {
@@ -245,7 +284,15 @@ void majDefi(uint32_t t) {
     bip(700 + defi.crans * 40, 50);
   }
 }
+// Réglage de l'anneau sans ordinateur, bombe en attente : un appui sur la molette ouvre le réglage
+// (blanc = 12 h, vert = 3 h, le reste éteint). Tourner la molette déplace le blanc ; un bouton de
+// couleur inverse le sens ; un nouvel appui sur la molette enregistre et referme.
+bool reglageAnneau = false;
 void tournerMolette(int8_t sens) {
+  if (jeu.etat == ATTENTE) {
+    if (reglageAnneau) ledMidi = (ledMidi + NB_LEDS_ANNEAU + (sens > 0 ? 1 : -1)) % NB_LEDS_ANNEAU;
+    return;
+  }
   if (defi.type) {
     if (defi.type == DEFI_SURCHAUFFE && ++defi.crans >= CRANS_SURCHAUFFE) finDefi(true);
     return;
@@ -253,6 +300,12 @@ void tournerMolette(int8_t sens) {
   jeu.molette(sens);
 }
 void validerMolette() {
+  if (jeu.etat == ATTENTE) {
+    reglageAnneau = !reglageAnneau;
+    bip(reglageAnneau ? 1500 : 2000, 80);
+    if (!reglageAnneau) enregistrerAnneau();
+    return;
+  }
   if (defi.type) return;
   jeu.moletteValide();
 }
@@ -264,10 +317,21 @@ void armer() {
   blackoutJusqua = 0;
   defi.type = PAS_DE_DEFI;
   defi.gagnes = defi.perdus = 0;
+  reglageAnneau = false;
+  jeu.regler(cfgNiveau);
   jeu.demarrer(esp_random(), millis(), cfgDureeS * 1000UL, arrivee, MICRO_ACTIF, cfgModules, cfgAlertes);
 }
 
 void appuiBouton(uint8_t b) {
+  if (jeu.etat == ATTENTE && reglageAnneau) {
+    if (b != B_NOIR) {
+      sensHoraire = !sensHoraire;
+      bip(1200, 40);
+      return;
+    }
+    reglageAnneau = false;
+    enregistrerAnneau();
+  }
   if (defi.type && jeu.etat == EN_JEU) {
     defiBouton(b, millis());
     return;
@@ -281,6 +345,13 @@ void appuiBouton(uint8_t b) {
       Serial.println(F("Retour en attente. Bouton NOIR pour armer."));
     }
     return;
+  }
+  if (b == B_NOIR && jeu.etat == EN_JEU && !jeu.alerte && !jeu.resolu[M_FILS]) {
+    Serial.print(F("Fils vus a la validation :"));
+    imprimerCablage(arrivee);
+    Serial.print(F("  | attendu :"));
+    imprimerCablage(REGLE_FILS[jeu.indice[M_FILS]][jeu.depart]);
+    Serial.println();
   }
   jeu.bouton(b, arrivee);
 }
@@ -308,7 +379,10 @@ void lireMateriel(uint32_t t) {
 #if MICRO_ACTIF
   lireMicro(t);
 #endif
-  lirePrises(t);
+  if (lirePrises(t) && debugFils) {  // mode test des fils : chaque changement est signalé
+    bip(1800, 60);
+    diagnosticFils();
+  }
   for (uint8_t i = 0; i < NB_BOUTONS; i++)
     if (boutons[i].lire(t)) appuiBouton(i);
 
@@ -418,6 +492,7 @@ void traiterCommande() {
     cfgDureeS = constrain(c.dureeS, 30, 1800);
     cfgModules = c.modules;
     cfgAlertes = c.options & OPT_ALERTES;
+    cfgNiveau = (c.options & OPT_FACILE) ? 0 : (c.options & OPT_MOYEN) ? 1 : 2;
     sonActif = c.options & OPT_SON;
     Serial.printf("Ecran : armer (%u s, modules %u, alertes %d, son %d)\n", cfgDureeS, cfgModules, cfgAlertes, sonActif);
     jeu.reinitialiser();
@@ -469,7 +544,7 @@ void envoyerRadio() {
   for (uint8_t m = 0; m < NB_MODULES; m++)
     if (jeu.resolu[m]) p.resolus |= (1 << m);
   p.modules = jeu.etat == ATTENTE ? cfgModules & ((1 << NB_MODULES) - 1) : jeu.modules;
-  p.alerte = jeu.alerte;
+  p.alerte = jeu.alerte ? 1 + jeu.typeAlerte : 0;
   p.dureeS = cfgDureeS;
   p.jeton = dernierJeton;
   p.defi = defi.type;
@@ -528,6 +603,11 @@ void lireSerie() {
       case 'i': sensHoraire = !sensHoraire; enregistrerAnneau(); break;
       case 'l': afficherNiveauMicro = !afficherNiveauMicro; break;
       case 'm': imprimerManuel(); break;
+      case 'c': diagnosticFils(); break;
+      case 'f':
+        debugFils = !debugFils;
+        Serial.printf("Test des fils : %s\n", debugFils ? "ACTIF" : "arrete");
+        break;
       case 's': imprimerPartie(); break;
       case '?': imprimerAide(); break;
       default: break;  // retours à la ligne, espaces...
@@ -611,6 +691,29 @@ void afficher(uint32_t t) {
       uint8_t niveau = 6 + (phase < 1500 ? phase : 3000 - phase) * 40 / 1500;
       remplirAnneau(couleur(BLEU, niveau));
       anneau.setPixelColor(ledHeure(0), couleur(BLANC));
+      if (debugFils) {
+        // Test des fils. Barrette : LED 1 à 4 = prises d'arrivée rouge, blanche, noire, jaune ; chacune prend
+        // la couleur du fil qu'elle voit (le fil noir s'affiche en BLEU), éteinte = rien.
+        // Anneau : un quart par fil (rouge en haut, puis blanc, noir en bleu, jaune) ; allumé = ce fil est vu quelque part.
+        static const uint8_t TEINTE_FIL[NB_FILS] = {ROUGE, BLANC, BLEU, JAUNE};
+        bool vu[NB_FILS] = {};
+        remplirAnneau(0);
+        for (uint8_t d = 0; d < NB_PRISES; d++) {
+          uint8_t m = dernierBas[d];
+          bool defaut = m && __builtin_popcount(m) != 1;  // plusieurs départs ou masse : violet clignotant
+          int8_t k = lienPrise[d];
+          if (k >= 0) vu[k] = true;
+          temoins.setPixelColor(DECALAGE_TEMOINS + d, defaut ? ((t / 200) % 2 ? couleur(VIOLET) : 0) : k >= 0 ? couleur(TEINTE_FIL[k]) : 0);
+        }
+        for (uint8_t f = 0; f < NB_FILS; f++)
+          for (uint8_t i = 0; i < 3; i++) anneau.setPixelColor(ledHeure(f * 3 + i), vu[f] ? couleur(TEINTE_FIL[f]) : couleur(BLANC, 2));
+        break;
+      }
+      if (reglageAnneau) {  // réglage : blanc en haut (12 h), vert à droite (3 h)
+        remplirAnneau(0);
+        anneau.setPixelColor(ledHeure(0), couleur(BLANC));
+        anneau.setPixelColor(ledHeure(3), couleur(VERT));
+      }
       break;
     }
     case EN_JEU: {

@@ -61,12 +61,21 @@ class Jeu {
     nbEvt = 0;
   }
 
+  // Difficulté, à régler avant demarrer(). 0 = facile : alertes de 20 s, plus espacées, un mauvais
+  // geste pendant l'alerte est ignoré, les erreurs n'accélèrent pas le minuteur. 1 = moyen : alertes
+  // de 14 s. 2 = difficile : alertes de 9 s.
+  void regler(uint8_t niveau) {
+    if (niveau > 2) niveau = 2;
+    dureeAlerteMs = DUREE_ALERTE_NIVEAU_MS[niveau];
+    indulgent = niveau == 0;
+  }
+
   // À appeler à chaque tour de boucle, avant de transmettre les actions.
   void tick(uint32_t maintenant) {
     uint32_t dt = maintenant - horloge;
     horloge = maintenant;
     if (etat != EN_JEU) return;
-    uint32_t usure = dt * (4 + erreurs);  // chaque erreur accélère le minuteur d'un quart
+    uint32_t usure = dt * (4 + (indulgent ? 0 : erreurs));  // chaque erreur accélère le minuteur d'un quart
     reste4 = usure >= reste4 ? 0 : reste4 - usure;
     if (reste4 == 0) {
       exploser();
@@ -80,7 +89,7 @@ class Jeu {
         while (!micro && ACTION_ALERTE[typeAlerte] == A_BRUIT);
         pousser(EVT_ALERTE, typeAlerte);
       }
-    } else if (horloge - debutAlerte >= DUREE_ALERTE_MS) {
+    } else if (horloge - debutAlerte >= dureeAlerteMs) {
       finAlerte(ACTION_ALERTE[typeAlerte] == A_RIEN);
     }
   }
@@ -158,7 +167,8 @@ class Jeu {
 
   uint32_t alea = 1, horloge = 0, reste4 = 0;  // reste4 : temps restant en quarts de milliseconde
   uint32_t prochaineAlerte = 0, debutAlerte = 0;
-  bool micro = false, alertes = true;
+  bool micro = false, alertes = true, indulgent = false;
+  uint32_t dureeAlerteMs = DUREE_ALERTE_MS;
   Evt file[MAX_EVT] = {};
   uint8_t nbEvt = 0;
 
@@ -171,13 +181,14 @@ class Jeu {
   bool actionPendantAlerte(uint8_t action) {
     if (!alerte) return false;
     if (horloge - debutAlerte < GRACE_ALERTE_MS) return true;  // trop tôt : ignoré, sans pénalité
-    finAlerte(action == ACTION_ALERTE[typeAlerte]);
+    if (action == ACTION_ALERTE[typeAlerte]) finAlerte(true);
+    else if (!indulgent) finAlerte(false);
     return true;
   }
 
   void finAlerte(bool reussie) {
     alerte = false;
-    prochaineAlerte = horloge + (ALERTE_MIN_S + hasard(ALERTE_MAX_S - ALERTE_MIN_S + 1)) * 1000UL;
+    prochaineAlerte = horloge + (ALERTE_MIN_S + (indulgent ? 20 : 0) + hasard(ALERTE_MAX_S - ALERTE_MIN_S + 1)) * 1000UL;
     if (reussie) pousser(EVT_ALERTE_OK, 0);
     else erreur(SOURCE_ALERTE);
   }

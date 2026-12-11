@@ -21,8 +21,8 @@
 #define DUREE_PARTIE_S 300
 
 // --- Boutons poussoirs : entre la broche et GND (résistance de tirage interne) ---
-#define PIN_BOUTON_ROUGE 13
-#define PIN_BOUTON_VERT 14
+#define PIN_BOUTON_ROUGE 14
+#define PIN_BOUTON_VERT 13
 #define PIN_BOUTON_BLEU 16
 #define PIN_BOUTON_JAUNE 17
 #define PIN_BOUTON_NOIR 18
@@ -31,8 +31,8 @@
 // Arrivées A à D : une douille par broche ci-dessous.
 // Départs 1 à 4 : une douille sur la broche de chaque bouton de couleur (1 rouge, 2 vert, 3 bleu, 4 jaune),
 // en plus du bouton. Aucune douille ne va à GND.
-#define PIN_PRISE_A 19
-#define PIN_PRISE_B 21
+#define PIN_PRISE_A 21
+#define PIN_PRISE_B 19
 #define PIN_PRISE_C 22
 #define PIN_PRISE_D 23
 

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture de Sang-Froid</title>
+<meta name="claude:search" content="Schéma d'architecture du jeu coopératif de désamorçage Sang-Froid : matériel de la bombe (carte ESP32, boutons, molette, fils, micro, LED, buzzer) avec le numéro de chaque broche, liaison radio ESP-NOW vers la tablette tactile, et déroulement d'une partie. Deux schémas et un tableau de câblage, à lire ou à reprendre dans un dossier de projet IoT.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* Idée : une planche technique. Deux schémas pleine largeur, légendes courtes, tableau de broches. */
+:root {
+  --fond: #f4f2ee; --carte: #ffffff; --encre: #1d2026; --discret: #5d6470; --trait: #c9c5bc;
+  --entree: #1f6fb2; --sortie: #b8452c; --radio: #6a3fa0; --cerveau: #23272f; --sur-cerveau: #f4f2ee;
+  --titre: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --texte: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fond: #14161a; --carte: #1d2026; --encre: #e9e6df; --discret: #a0a6b1; --trait: #3a3f49;
+    --entree: #6cb4ee; --sortie: #f08a70; --radio: #b995ea; --cerveau: #e9e6df; --sur-cerveau: #14161a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --fond: #14161a; --carte: #1d2026; --encre: #e9e6df; --discret: #a0a6b1; --trait: #3a3f49;
+  --entree: #6cb4ee; --sortie: #f08a70; --radio: #b995ea; --cerveau: #e9e6df; --sur-cerveau: #14161a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--encre); font-family: var(--texte); line-height: 1.5; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 40px; }
+h1 { font-family: var(--titre); font-size: 44px; line-height: 1; margin: 0 0 8px; letter-spacing: .01em; text-transform: uppercase; }
+h2 { font-family: var(--titre); font-size: 28px; margin: 0 0 4px; text-transform: uppercase; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.chapo { color: var(--discret); font-size: 17px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+figure { margin: 0; background: var(--carte); border: 1px solid var(--trait); border-radius: 6px; padding: 12px; overflow-x: auto; }
+figure svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: var(--texte); }
+figcaption { color: var(--discret); font-size: 14px; padding: 10px 4px 2px; max-width: 80ch; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; color: var(--discret); }
+.legende span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; background: var(--c); }
+.table { overflow-x: auto; background: var(--carte); border: 1px solid var(--trait); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 620px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--trait); vertical-align: top; }
+th { font-family: var(--titre); font-size: 16px; text-transform: uppercase; letter-spacing: .04em; color: var(--discret); }
+tr:last-child td { border-bottom: 0; }
+td.b { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.e { color: var(--entree); font-weight: 600; } .s { color: var(--sortie); font-weight: 600; }
+/* Schémas */
+.bx { fill: var(--carte); stroke: var(--trait); stroke-width: 1.5; }
+.in { stroke: var(--entree); } .out { stroke: var(--sortie); } .rad { stroke: var(--radio); }
+.cpu { fill: var(--cerveau); }
+.t { fill: var(--encre); font-size: 14px; font-weight: 600; }
+.d { fill: var(--discret); font-size: 12px; }
+.m { fill: var(--discret); font-size: 12px; font-family: var(--mono); }
+.tc { fill: var(--sur-cerveau); font-size: 15px; font-weight: 600; }
+.dc { fill: var(--sur-cerveau); font-size: 12px; opacity: .8; }
+.h { fill: var(--discret); font-family: var(--titre); font-size: 15px; letter-spacing: .08em; }
+.zone { fill: none; stroke: var(--trait); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.fi { stroke: var(--entree); stroke-width: 2; fill: none; }
+.fo { stroke: var(--sortie); stroke-width: 2; fill: none; }
+.fr { stroke: var(--radio); stroke-width: 2; fill: none; }
+.fn { stroke: var(--encre); stroke-width: 2; fill: none; }
+.ai { fill: var(--entree); } .ao { fill: var(--sortie); } .ar { fill: var(--radio); } .an { fill: var(--encre); }
+.lr { fill: var(--radio); font-size: 12px; font-weight: 600; }
+.num { fill: var(--encre); font-family: var(--titre); font-size: 26px; }
+.ok { stroke: #2e9e5b; } .ko { stroke: var(--sortie); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Sang-Froid · architecture du système</h1>
+  <p class="chapo">Deux appareils qui se parlent par radio : la bombe, tenue par le démineur, et la tablette, lue par l'expert. Aucun des deux joueurs ne voit l'appareil de l'autre.</p>
+</header>
+
+<section>
+  <h2>1. Le matériel</h2>
+  <div class="legende">
+    <span style="--c:var(--entree)">Commandes et capteurs (entrées)</span>
+    <span style="--c:var(--sortie)">Voyants et son (sorties)</span>
+    <span style="--c:var(--radio)">Liaison radio ESP-NOW</span>
+  </div>
+  <figure>
+    <svg viewBox="0 0 1000 640" role="img" aria-label="Schéma du matériel : sur la bombe, une carte FireBeetle 2 ESP32-E lit cinq boutons, une molette, quatre fils et un micro, et pilote un anneau de 12 LED, une barrette de 8 LED et un buzzer. Elle échange par radio ESP-NOW avec une tablette tactile Waveshare ESP32-S3 de 7 pouces.">
+      <defs>
+        <marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ai"/></marker>
+        <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ao"/></marker>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ar"/></marker>
+      </defs>
+
+      <rect class="zone" x="10" y="10" width="980" height="390" rx="8"/>
+      <text class="h" x="26" y="34">LA BOMBE · TENUE PAR LE DÉMINEUR</text>
+
+      <!-- entrées -->
+      <rect class="bx in" x="30" y="52" width="290" height="70" rx="5"/>
+      <text class="t" x="44" y="76">5 boutons poussoirs</text>
+      <text class="d" x="44" y="94">rouge, vert, bleu, jaune, noir (valider)</text>
+      <text class="m" x="44" y="112">GPIO 13 · 14 · 16 · 17 · 18</text>
+
+      <rect class="bx in" x="30" y="136" width="290" height="70" rx="5"/>
+      <text class="t" x="44" y="160">Molette (encodeur rotatif cliquable)</text>
+      <text class="d" x="44" y="178">tourner = choisir, appuyer = valider</text>
+      <text class="m" x="44" y="196">GPIO 25 · 26 · clic 4</text>
+
+      <rect class="bx in" x="30" y="220" width="290" height="88" rx="5"/>
+      <text class="t" x="44" y="244">4 fils à rebrancher</text>
+      <text class="d" x="44" y="262">rouge, blanc, noir, jaune · 8 douilles</text>
+      <text class="m" x="44" y="280">départs GPIO 13 · 14 · 16 · 17</text>
+      <text class="m" x="44" y="298">arrivées GPIO 19 · 21 · 22 · 23</text>
+
+      <rect class="bx in" x="30" y="322" width="290" height="62" rx="5"/>
+      <text class="t" x="44" y="346">Micro (capteur de bruit)</text>
+      <text class="m" x="44" y="366">GPIO 36 · entrée analogique</text>
+
+      <path class="fi" d="M320 87H400" marker-end="url(#ai)"/>
+      <path class="fi" d="M320 171H400" marker-end="url(#ai)"/>
+      <path class="fi" d="M320 264H400" marker-end="url(#ai)"/>
+      <path class="fi" d="M320 353H400" marker-end="url(#ai)"/>
+
+      <!-- carte -->
+      <rect class="cpu" x="402" y="52" width="196" height="332" rx="6"/>
+      <text class="tc" x="500" y="150" text-anchor="middle">FireBeetle 2</text>
+      <text class="tc" x="500" y="170" text-anchor="middle">ESP32-E</text>
+      <text class="dc" x="500" y="198" text-anchor="middle">microcontrôleur</text>
+      <text class="dc" x="500" y="232" text-anchor="middle">tire la partie au sort</text>
+      <text class="dc" x="500" y="250" text-anchor="middle">tient le minuteur</text>
+      <text class="dc" x="500" y="268" text-anchor="middle">vérifie chaque geste</text>
+      <text class="dc" x="500" y="286" text-anchor="middle">compte les erreurs</text>
+      <text class="dc" x="500" y="330" text-anchor="middle">alimentation USB-C</text>
+
+      <!-- sorties -->
+      <path class="fo" d="M598 98H678" marker-end="url(#ao)"/>
+      <path class="fo" d="M598 218H678" marker-end="url(#ao)"/>
+      <path class="fo" d="M598 338H678" marker-end="url(#ao)"/>
+
+      <rect class="bx out" x="680" y="52" width="290" height="92" rx="5"/>
+      <text class="t" x="694" y="76">Anneau de 12 LED adressables</text>
+      <text class="d" x="694" y="94">minuteur, cadran du coffre,</text>
+      <text class="d" x="694" y="110">clignote en couleur pendant une alerte</text>
+      <text class="m" x="694" y="130">GPIO 15</text>
+
+      <rect class="bx out" x="680" y="164" width="290" height="108" rx="5"/>
+      <text class="t" x="694" y="188">Barrette de 8 LED adressables</text>
+      <text class="d" x="694" y="206">voyants 1, 2, 3 : un par module,</text>
+      <text class="d" x="694" y="222">1 voyant spécial (chaud ou froid),</text>
+      <text class="d" x="694" y="238">2 voyants d'erreur</text>
+      <text class="m" x="694" y="258">GPIO 2</text>
+
+      <rect class="bx out" x="680" y="292" width="290" height="92" rx="5"/>
+      <text class="t" x="694" y="316">Buzzer</text>
+      <text class="d" x="694" y="334">tic-tac, bips de validation, erreur,</text>
+      <text class="d" x="694" y="350">sirène d'alerte, explosion</text>
+      <text class="m" x="694" y="370">GPIO 12</text>
+
+      <!-- radio -->
+      <path class="fr" d="M455 384V486" marker-end="url(#ar)"/>
+      <path class="fr" d="M545 486V384" marker-end="url(#ar)"/>
+      <text class="lr" x="445" y="424" text-anchor="end">état de la partie</text>
+      <text class="d" x="445" y="441" text-anchor="end">voyants, temps restant, erreurs,</text>
+      <text class="d" x="445" y="456" text-anchor="end">module en cours, alerte, défi</text>
+      <text class="lr" x="555" y="424">commandes</text>
+      <text class="d" x="555" y="441">armer, arrêter, pénalité de temps,</text>
+      <text class="d" x="555" y="456">extinction des voyants, mini-défi</text>
+      <text class="h" x="760" y="446" style="fill:var(--radio)">ESP-NOW · 2,4 GHz · SANS ROUTEUR</text>
+
+      <rect class="zone" x="10" y="478" width="980" height="152" rx="8"/>
+      <text class="h" x="26" y="502">LA TABLETTE · LUE PAR L'EXPERT</text>
+      <rect class="cpu" x="402" y="488" width="196" height="132" rx="6"/>
+      <text class="tc" x="500" y="532" text-anchor="middle">Waveshare ESP32-S3</text>
+      <text class="tc" x="500" y="552" text-anchor="middle">Touch LCD 7"</text>
+      <text class="dc" x="500" y="580" text-anchor="middle">800 × 480 · interface LVGL</text>
+
+      <rect class="bx in" x="30" y="520" width="290" height="70" rx="5"/>
+      <text class="t" x="44" y="544">Dalle tactile capacitive</text>
+      <text class="d" x="44" y="562">menus, saisie des noms, manuel,</text>
+      <text class="d" x="44" y="578">balayer les messages du méchant</text>
+      <path class="fi" d="M320 555H400" marker-end="url(#ai)"/>
+
+      <path class="fo" d="M598 555H678" marker-end="url(#ao)"/>
+      <rect class="bx out" x="680" y="512" width="290" height="100" rx="5"/>
+      <text class="t" x="694" y="536">Écran 7 pouces</text>
+      <text class="d" x="694" y="554">manuel de désamorçage, minuteur, alertes,</text>
+      <text class="d" x="694" y="570">appel vidéo du méchant en 3D, sabotages,</text>
+      <text class="d" x="694" y="586">scores et classement</text>
+    </svg>
+    <figcaption>Tout le jeu est décidé sur la bombe : la tablette n'est qu'un manuel animé, elle ne connaît pas la solution et ne fait qu'afficher l'état reçu et envoyer quelques commandes. Les quatre départs de fils partagent les broches des boutons de couleur : la carte les met à la masse l'un après l'autre et regarde quelle arrivée réagit, ce qui lui dit quel fil relie quelle prise.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>2. Le déroulement d'une partie</h2>
+  <figure>
+    <svg viewBox="0 0 1000 560" role="img" aria-label="Déroulement d'une partie : la tablette arme la bombe, la bombe tire la partie au sort, puis les deux joueurs résolvent trois modules en se parlant, pendant que des alertes et un méchant les perturbent, jusqu'au désamorçage ou à l'explosion.">
+      <defs>
+        <marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="an"/></marker>
+        <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ar"/></marker>
+        <marker id="ao2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ao"/></marker>
+      </defs>
+
+      <!-- étape 1 -->
+      <rect class="bx rad" x="20" y="20" width="290" height="110" rx="5"/>
+      <text class="num" x="36" y="50">1</text>
+      <text class="t" x="58" y="48">Préparation, sur la tablette</text>
+      <text class="d" x="36" y="72">Mission : Recrue 8 min, Agent 6 min,</text>
+      <text class="d" x="36" y="88">Expert 5 min. Noms des deux joueurs.</text>
+      <text class="d" x="36" y="112">Bouton « ARMER LA BOMBE »</text>
+      <path class="fr" d="M310 75H353" marker-end="url(#ar2)"/>
+      <text class="lr" x="332" y="64" text-anchor="middle">radio</text>
+
+      <!-- étape 2 -->
+      <rect class="bx" x="355" y="20" width="290" height="110" rx="5"/>
+      <text class="num" x="371" y="50">2</text>
+      <text class="t" x="393" y="48">Tirage au sort, sur la bombe</text>
+      <text class="d" x="371" y="72">Une couleur de voyant par module,</text>
+      <text class="d" x="371" y="88">un voyant spécial chaud ou froid.</text>
+      <text class="d" x="371" y="112">Le minuteur démarre sur l'anneau.</text>
+      <path class="fn" d="M645 75H688" marker-end="url(#an)"/>
+
+      <!-- étape 3 : boucle -->
+      <rect class="bx" x="690" y="20" width="290" height="110" rx="5"/>
+      <text class="num" x="706" y="50">3</text>
+      <text class="t" x="728" y="48">La boucle de jeu, à la voix</text>
+      <text class="d" x="706" y="72">Le démineur décrit ses voyants.</text>
+      <text class="d" x="706" y="88">L'expert cherche dans le manuel</text>
+      <text class="d" x="706" y="104">et dicte le geste. Le démineur agit.</text>
+      <path class="fn" d="M835 130V168" marker-end="url(#an)"/>
+
+      <!-- modules -->
+      <rect class="zone" x="20" y="170" width="960" height="150" rx="8"/>
+      <text class="h" x="36" y="194">TROIS MODULES À VALIDER, DANS L'ORDRE</text>
+      <rect class="bx in" x="36" y="206" width="296" height="98" rx="5"/>
+      <text class="t" x="50" y="230">Boutons</text>
+      <text class="d" x="50" y="250">Appuyer sur les 4 boutons de couleur dans</text>
+      <text class="d" x="50" y="266">l'ordre donné par la couleur du voyant 1.</text>
+      <text class="d" x="50" y="288">Voyant spécial froid : ordre inversé.</text>
+      <path class="fn" d="M332 255H350" marker-end="url(#an)"/>
+      <rect class="bx in" x="352" y="206" width="296" height="98" rx="5"/>
+      <text class="t" x="366" y="230">Fils</text>
+      <text class="d" x="366" y="250">Rebrancher les 4 fils selon la couleur du</text>
+      <text class="d" x="366" y="266">voyant 2 et leur disposition de départ,</text>
+      <text class="d" x="366" y="288">puis valider avec le bouton noir.</text>
+      <path class="fn" d="M648 255H666" marker-end="url(#an)"/>
+      <rect class="bx in" x="668" y="206" width="296" height="98" rx="5"/>
+      <text class="t" x="682" y="230">Coffre</text>
+      <text class="d" x="682" y="250">Composer 3 heures sur l'anneau avec la</text>
+      <text class="d" x="682" y="266">molette, en validant chacune d'un clic.</text>
+      <text class="d" x="682" y="288">Chaque erreur décale le code d'une heure.</text>
+
+      <!-- perturbations -->
+      <rect class="bx out" x="20" y="344" width="470" height="110" rx="5"/>
+      <text class="t" x="36" y="368">Pendant ce temps : les alertes de la bombe</text>
+      <text class="d" x="36" y="390">L'anneau clignote et la tablette affiche la couleur.</text>
+      <text class="d" x="36" y="410">Rouge : bouton noir · Bleu : tourner la molette</text>
+      <text class="d" x="36" y="426">Jaune : faire du bruit · Violet : ne toucher à rien</text>
+      <text class="d" x="36" y="444">Temps pour réagir : 20 s, 14 s ou 9 s selon la mission.</text>
+      <path class="fo" d="M255 344V322" marker-end="url(#ao2)"/>
+
+      <rect class="bx out" x="510" y="344" width="470" height="110" rx="5"/>
+      <text class="t" x="526" y="368">Pendant ce temps : le méchant, sur la tablette</text>
+      <text class="d" x="526" y="390">Appel vidéo, messages à balayer, fausses pannes,</text>
+      <text class="d" x="526" y="406">écran retourné ou flou, extinction des voyants.</text>
+      <text class="d" x="526" y="426">Mini-défis envoyés à la bombe (surchauffe, mémoire,</text>
+      <text class="d" x="526" y="442">réflexe) : raté, c'est 15 secondes en moins.</text>
+      <path class="fo" d="M745 344V322" marker-end="url(#ao2)"/>
+
+      <!-- fins -->
+      <rect class="bx ok" x="20" y="478" width="470" height="62" rx="5" stroke-width="2.5"/>
+      <text class="t" x="36" y="504">Bombe désamorcée</text>
+      <text class="d" x="36" y="524">Les 3 modules sont validés : score selon le temps restant et les erreurs.</text>
+      <rect class="bx ko" x="510" y="478" width="470" height="62" rx="5" stroke-width="2.5"/>
+      <text class="t" x="526" y="504">Boum</text>
+      <text class="d" x="526" y="524">Troisième erreur, ou minuteur à zéro.</text>
+    </svg>
+    <figcaption>Une erreur, c'est un mauvais geste sur un module ou une alerte ratée. La bombe annonce la fin à la tablette, qui affiche le résultat, calcule le score et l'inscrit au classement. En mission Recrue le jeu est indulgent : les erreurs n'accélèrent pas le minuteur.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>3. Tableau de câblage de la bombe</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Élément</th><th>Rôle</th><th>Broches de la FireBeetle</th><th>Branchement</th></tr></thead>
+    <tbody>
+      <tr><td>Bouton rouge</td><td class="e">Commande</td><td class="b">13</td><td>Entre la broche et GND, tirage interne</td></tr>
+      <tr><td>Bouton vert</td><td class="e">Commande</td><td class="b">14</td><td>Idem</td></tr>
+      <tr><td>Bouton bleu</td><td class="e">Commande</td><td class="b">16</td><td>Idem</td></tr>
+      <tr><td>Bouton jaune</td><td class="e">Commande</td><td class="b">17</td><td>Idem</td></tr>
+      <tr><td>Bouton noir</td><td class="e">Commande</td><td class="b">18</td><td>Idem · sert à valider</td></tr>
+      <tr><td>Molette</td><td class="e">Commande</td><td class="b">25 (CLK) · 26 (DT) · 4 (SW)</td><td>Encodeur à crans avec bouton</td></tr>
+      <tr><td>Fils, départs 1 à 4</td><td class="e">Capteur</td><td class="b">13 · 14 · 16 · 17</td><td>Une douille sur la broche de chaque bouton de couleur</td></tr>
+      <tr><td>Fils, arrivées A à D</td><td class="e">Capteur</td><td class="b">19 · 21 · 22 · 23</td><td>Prises rouge, blanche, noire, jaune · aucune douille à GND</td></tr>
+      <tr><td>Micro</td><td class="e">Capteur</td><td class="b">36 (A0)</td><td>Sortie analogique, alimenté en 3,3 V</td></tr>
+      <tr><td>Anneau 12 LED</td><td class="s">Voyant</td><td class="b">15</td><td>Données · 5 V et GND</td></tr>
+      <tr><td>Barrette 8 LED</td><td class="s">Voyant</td><td class="b">2</td><td>Données · 5 V et GND</td></tr>
+      <tr><td>Buzzer</td><td class="s">Son</td><td class="b">12</td><td>+ sur la broche, − sur GND</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+</main>
+</body>
+</html>

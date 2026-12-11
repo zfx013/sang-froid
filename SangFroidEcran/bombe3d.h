@@ -1,9 +1,10 @@
-// bombe3d.h : maquette 3D de la bombe, dessinée par un petit moteur de rendu maison
+// bombe3d.h : maquette 3D de la bombe (le vrai boîtier, bombe_modele.h), dessinée par un petit moteur de rendu maison
 // (rotation, perspective, faces pleines ombrées) dans une image que LVGL affiche.
 // Elle tourne toute seule et se fait pivoter au doigt. Inclus par interface.h.
 #pragma once
 #include <lvgl.h>
 #include <math.h>
+#include "bombe_modele.h"
 
 const int L3D = 400, H3D = 280;
 struct {
@@ -67,91 +68,46 @@ static P2 projeter3d(P3 p) {
   float k = vue3d.echelle / (DIST3D - r.z);
   return {L3D / 2 + (int)lroundf(r.x * k), H3D / 2 + vue3d.decalY - (int)lroundf(r.y * k)};
 }
-// Une face regarde-t-elle le spectateur ? normale et centre dans le repère de la bombe.
-static bool visible3d(P3 normale, P3 centre, float* lumiere = nullptr) {
-  P3 n = tourner3d(normale), c = tourner3d(centre);
-  if (lumiere) {
-    float l = n.x * 0.25f + n.y * 0.75f + n.z * 0.61f;
-    *lumiere = 0.45f + 0.55f * (l > 0 ? l : 0);
-  }
-  return n.x * (0 - c.x) + n.y * (0 - c.y) + n.z * (DIST3D - c.z) > 0;
+// Le vrai boîtier (bombe_modele.h) : chaque pièce est convexe, donc on écarte ses faces de dos et
+// il suffit de trier les pièces entre elles, par couche puis du plus loin au plus près.
+static P3 sommetVu[NB_SOMMETS_BOMBE];
+static P2 sommetEcran[NB_SOMMETS_BOMBE];
+static float fondPiece[NB_PIECES_BOMBE];
+static int comparerPieces(const void* a, const void* b) {
+  uint8_t i = *(const uint8_t*)a, j = *(const uint8_t*)b;
+  if (PIECE_BOMBE[i].couche != PIECE_BOMBE[j].couche) return (int)PIECE_BOMBE[i].couche - (int)PIECE_BOMBE[j].couche;
+  float d = fondPiece[i] - fondPiece[j];
+  return d < 0 ? -1 : d > 0 ? 1 : 0;
 }
-// Disque posé sur un plan (u et v : les deux directions du plan).
-static void disque3d(P3 c, float r, P3 u, P3 v, uint16_t coul) {
-  P2 centre = projeter3d(c), avant = {0, 0}, premier = {0, 0};
-  for (int i = 0; i <= 12; i++) {
-    float a = i * 0.5236f, ca = cosf(a) * r, sa = sinf(a) * r;
-    P2 p = projeter3d({c.x + u.x * ca + v.x * sa, c.y + u.y * ca + v.y * sa, c.z + u.z * ca + v.z * sa});
-    if (i == 0) premier = p;
-    else triangle3d(centre, avant, p, coul);
-    avant = p;
-  }
-  (void)premier;
-}
-
 void dessinerBombe3d() {
-  const float LX = 100, LY = 30, LZ = 52;  // demi-dimensions du boîtier
-  const P3 X = {1, 0, 0}, Y = {0, 1, 0}, Z = {0, 0, 1};
+  static uint8_t ordre[NB_PIECES_BOMBE];
   vue3d.sL = sinf(vue3d.lacet); vue3d.cL = cosf(vue3d.lacet);
   vue3d.sT = sinf(vue3d.tangage); vue3d.cT = cosf(vue3d.tangage);
   uint16_t fond = c565(0x0A0E14);
   for (int y = 0; y < H3D; y++) { uint16_t* l = ligne3d(y); for (int x = 0; x < L3D; x++) l[x] = fond; }
-
-  // Boîtier : 6 faces, seules celles tournées vers nous sont peintes.
-  static const int8_t FACE[6][4][3] = {
-    {{-1, 1, -1}, {1, 1, -1}, {1, 1, 1}, {-1, 1, 1}},     {{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}},
-    {{-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}},     {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}},
-    {{1, -1, -1}, {1, -1, 1}, {1, 1, 1}, {1, 1, -1}},     {{-1, -1, -1}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, -1}}};
-  static const int8_t NORMALE[6][3] = {{0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}};
-  bool vue[6];
-  for (int f = 0; f < 6; f++) {
-    P3 n = {(float)NORMALE[f][0], (float)NORMALE[f][1], (float)NORMALE[f][2]};
-    float lum;
-    vue[f] = visible3d(n, {n.x * LX, n.y * LY, n.z * LZ}, &lum);
-    if (!vue[f]) continue;
-    P2 q[4];
-    for (int i = 0; i < 4; i++) q[i] = projeter3d({FACE[f][i][0] * LX, FACE[f][i][1] * LY, FACE[f][i][2] * LZ});
-    uint16_t c = c565(f == 0 ? 0x3A4658 : 0x2B3545, lum);
-    triangle3d(q[0], q[1], q[2], c);
-    triangle3d(q[0], q[2], q[3], c);
-    for (int i = 0; i < 4; i++) segment3d(q[i], q[(i + 1) % 4], c565(0x6B7C92));
+  for (uint16_t i = 0; i < NB_SOMMETS_BOMBE; i++) {
+    P3 r = tourner3d({SOMMET_BOMBE[i][0], SOMMET_BOMBE[i][1], SOMMET_BOMBE[i][2]});
+    float k = vue3d.echelle / (DIST3D - r.z);
+    sommetVu[i] = r;
+    sommetEcran[i] = {L3D / 2 + (int)lroundf(r.x * k), H3D / 2 + vue3d.decalY - (int)lroundf(r.y * k)};
   }
-
-  if (vue[0]) {  // dessus : anneau, barrette, boutons, molette
-    const float h = LY + 0.5f;
-    disque3d({-55, h, 0}, 40, X, Z, c565(0x10151C));
-    disque3d({-55, h, 0}, 26, X, Z, c565(0x3A4658));
-    for (int i = 0; i < 12; i++) {
-      float a = i * 0.5236f;
-      disque3d({-55 + sinf(a) * 33, h + 0.5f, -cosf(a) * 33}, 4.5f, X, Z, c565(i == 2 ? 0xFFFFFF : i < 9 ? 0x22C55E : 0x1E2A22));
-    }
-    P2 b0 = projeter3d({8, h, -40}), b1 = projeter3d({94, h, -40}), b2 = projeter3d({94, h, -26}), b3 = projeter3d({8, h, -26});
-    triangle3d(b0, b1, b2, c565(0x10151C));
-    triangle3d(b0, b2, b3, c565(0x10151C));
-    static const uint32_t LED[8] = {0xA855F7, 0x22C55E, 0xFACC15, 0x3B82F6, 0x26303C, 0x26303C, 0xEF4444, 0x5A1712};
-    for (int i = 0; i < 8; i++) disque3d({14.0f + i * 10.6f, h + 0.5f, -33}, 4, X, Z, c565(LED[i]));
-    static const float BX[5] = {14, 30, 46, 30, 76}, BZ[5] = {18, 4, 18, 32, 18};
-    static const uint32_t BC[5] = {0xEF4444, 0x22C55E, 0x3B82F6, 0xFACC15, 0x05070A};
-    for (int i = 0; i < 5; i++) {
-      disque3d({BX[i], h, BZ[i]}, 8, X, Z, c565(0x10151C));
-      disque3d({BX[i], h + 5, BZ[i]}, 6.5f, X, Z, c565(BC[i]));
-    }
-    disque3d({-55, h, 0}, 13, X, Z, c565(0x10151C));          // molette, au centre de l'anneau
-    disque3d({-55, h + 12, 0}, 11, X, Z, c565(0xC8D2DE));
-    disque3d({-55, h + 12.5f, -6}, 2.2f, X, Z, c565(0xFF4D3D));
+  for (uint8_t p = 0; p < NB_PIECES_BOMBE; p++) {
+    fondPiece[p] = tourner3d({PIECE_BOMBE[p].x, PIECE_BOMBE[p].y, PIECE_BOMBE[p].z}).z;
+    ordre[p] = p;
   }
-  if (vue[2]) {  // face avant : les 4 fils, départs en haut, arrivées en bas
-    static const uint32_t FIL[4] = {0xEF4444, 0xF8FAFC, 0x05070A, 0xFACC15};
-    for (int i = 0; i < 4; i++) {
-      float x = -45.0f + i * 30;
-      uint16_t c = c565(FIL[i]);
-      disque3d({x, 14, LZ + 0.5f}, 6, X, Y, c565(0x10151C));
-      disque3d({x, -14, LZ + 0.5f}, 6, X, Y, c565(0x10151C));
-      P2 a = projeter3d({x, 14, LZ + 1}), m = projeter3d({x + 3, 0, LZ + 11}), b = projeter3d({x, -14, LZ + 1});
-      segment3d(a, m, c, 3);
-      segment3d(m, b, c, 3);
-      disque3d({x, 14, LZ + 1}, 3.5f, X, Y, c);
-      disque3d({x, -14, LZ + 1}, 3.5f, X, Y, c);
+  qsort(ordre, NB_PIECES_BOMBE, sizeof(uint8_t), comparerPieces);
+  for (uint8_t o = 0; o < NB_PIECES_BOMBE; o++) {
+    const PieceBombe& piece = PIECE_BOMBE[ordre[o]];
+    for (uint16_t t = piece.debut; t < piece.debut + piece.nb; t++) {
+      const uint16_t* s = TRIANGLE_BOMBE[t];
+      P3 a = sommetVu[s[0]], b = sommetVu[s[1]], c = sommetVu[s[2]];
+      P3 u = {b.x - a.x, b.y - a.y, b.z - a.z}, v = {c.x - a.x, c.y - a.y, c.z - a.z};
+      P3 n = {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+      if (n.x * -a.x + n.y * -a.y + n.z * (DIST3D - a.z) <= 0) continue;  // face de dos
+      float norme = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+      if (norme < 0.001f) continue;
+      float l = (n.x * 0.3f + n.y * 0.6f + n.z * 0.74f) / norme;
+      triangle3d(sommetEcran[s[0]], sommetEcran[s[1]], sommetEcran[s[2]], c565(piece.rvb, 0.45f + 0.55f * (l > 0 ? l : 0)));
     }
   }
 }
@@ -175,8 +131,8 @@ lv_obj_t* creerBombe3d(lv_obj_t* parent, int x, int y) {
   lv_obj_add_flag(vue3d.canvas, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(vue3d.canvas, surGlisser3d, LV_EVENT_PRESSING, nullptr);
   vue3d.anime = true;
-  vue3d.echelle = 680.0f;
-  vue3d.decalY = -4;
+  vue3d.echelle = 600.0f;
+  vue3d.decalY = 4;
   vue3d.lacet = 0.6f;
   vue3d.tangage = 0.8f;
   dessinerBombe3d();

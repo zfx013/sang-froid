@@ -79,10 +79,10 @@ H_LED = 1.6              # hauteur d'une LED 5050 au-dessus du circuit
 
 # Barrette 8 LED                                                      À MESURER
 BARRETTE = (100.0, 84.0)     # centre de la rangée de LED
-BARRETTE_LONG = 51.1         # longueur du circuit (géométrie Adafruit #1426)
+BARRETTE_LONG = 54.2         # longueur du circuit (barrette générique WS2812B-8, mesurée ≈ 54)
 BARRETTE_LARG = 10.2         # largeur du circuit
-BARRETTE_PAS = 6.35          # entraxe de deux LED voisines
-BARRETTE_DECALAGE = 1.27     # distance entre l'axe des LED et l'axe du circuit (LED vers l'arrière)
+BARRETTE_PAS = 6.7           # entraxe de deux LED voisines
+BARRETTE_DECALAGE = 0.0      # distance entre l'axe des LED et l'axe du circuit (LED vers l'arrière)
 BARRETTE_FENETRE_LARG = 6.4
 
 # Diffuseurs
@@ -307,9 +307,7 @@ def barrette(avec_gravures=True):
     h = Z_FI - z0
     plus = [bloc(x0 - 1.6, y0 - 1.6, z0, x1 - x0 + 3.2, 1.6, h),      # deux rails le long du circuit
             bloc(x0 - 1.6, y1, z0, x1 - x0 + 3.2, 1.6, h)]
-    for xa in (x0 - 1.6, x1):                                           # butées d'extrémité (fils au milieu)
-        plus.append(bloc(xa, y0 - 1.6, z0, 1.6, 4.0, h))
-        plus.append(bloc(xa, y1 - 2.4, z0, 1.6, 4.0, h))
+    # pas de butées d'extrémité : les fils sont soudés sur toute la largeur ; les LED se calent dans la fenêtre
     moins = [bloc(cx - BARRETTE_FENETRE_LONG / 2, cy - BARRETTE_FENETRE_LARG / 2, Z_FI - 1,
                   BARRETTE_FENETRE_LONG, BARRETTE_FENETRE_LARG, EP_FACADE + 2)]
     for yb in barrette_y_bossages():
